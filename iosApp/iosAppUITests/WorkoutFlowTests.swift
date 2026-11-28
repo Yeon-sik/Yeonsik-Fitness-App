@@ -70,6 +70,10 @@ final class WorkoutFlowTests: XCTestCase {
         tap(menu)
         tap(bodyControl(app, identifier: "set-unit-lb", label: "lb"))
         enterBodyWeight("95", into: weight, in: app)
+        let keyboardScreen = XCTAttachment(screenshot: app.screenshot())
+        keyboardScreen.name = "키보드를 연 일반 세트 편집기"
+        keyboardScreen.lifetime = .keepAlways
+        add(keyboardScreen)
         tap(app.buttons["다음"])
         tap(app.keyboards.keys["8"])
         assertBodyWeight("8", in: reps)

@@ -67,7 +67,8 @@ class IosSetEditorHost(private val decimalSeparator: String) {
     fun controller(storage: IosSetEditorStorage): UIViewController = ComposeUIViewController {
         IosFitnessTheme {
             Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(12.dp),
+                // SwiftUI already resizes the hosted controller above the native keyboard and accessory.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val columns = WorkoutSetInputColumns("중량", "횟수", hasRir = true, hasLoadState = false)
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
