@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import YeonsikShared
 
 struct ContentView: View {
@@ -45,16 +46,13 @@ private struct WorkoutTabs: View {
     @State private var fitnessWeight = false
 
     var body: some View {
-        TabView(selection: Binding(get: { tab.id }, set: { id in
-            if let destination = ProductTab.companion.fromId(id: id) { select(destination) }
-        })) {
-            ForEach(ProductTab.companion.ordered, id: \.id) { destination in
-                root(destination)
-                    .id(rootVisits[destination.id, default: 0])
-                    .tabItem { Label(destination.label, systemImage: icon(destination)) }
-                    .tag(destination.id)
-            }
+        let hideTabs = tab == .fitness && path.last.map { $0 != .strength } == true
+        NativeProductTabs(selected: tab, barHidden: hideTabs, icon: icon, select: select) { destination in
+            root(destination)
+                .id(rootVisits[destination.id, default: 0])
+                .environmentObject(store)
         }
+        .ignoresSafeArea()
     }
 
     private func select(_ destination: ProductTab) {
@@ -115,33 +113,30 @@ private struct WorkoutTabs: View {
                 .navigationTitle(destination.label)
                 .sheet(isPresented: $fitnessWeight) { BodyView(openToday: true) { fitnessWeight = false } }
                 .navigationDestination(for: Route.self) { route in
-                    Group {
-                        switch route {
-                        case .strength:
-                            strengthRoutines
-                        case .routine(let id):
-                            RoutineView(routineID: id) { path = [.strength, .active] }
-                        case .active:
-                            ActiveWorkoutView { completedID in
-                                if let id = completedID {
-                                    path = Array(path.dropLast()) + [.summary(id)]
-                                } else {
-                                    path = []
-                                }
-                            }
-                        case .summary(let id):
-                            if let workout = store.data?.history.first(where: { $0.id == id }) {
-                                WorkoutCompletionSummaryView(workout: workout,
-                                    onExercise: { path.append(.completedExercise(id, $0)) },
-                                    onRecords: { select(.records) })
-                            }
-                        case .completedExercise(let workoutID, let exerciseID):
-                            if let workout = store.data?.history.first(where: { $0.id == workoutID }) {
-                                WorkoutHistoryDetail(workout: workout, exerciseID: exerciseID)
+                    switch route {
+                    case .strength:
+                        strengthRoutines
+                    case .routine(let id):
+                        RoutineView(routineID: id) { path = [.strength, .active] }
+                    case .active:
+                        ActiveWorkoutView { completedID in
+                            if let id = completedID {
+                                path = Array(path.dropLast()) + [.summary(id)]
+                            } else {
+                                path = []
                             }
                         }
+                    case .summary(let id):
+                        if let workout = store.data?.history.first(where: { $0.id == id }) {
+                            WorkoutCompletionSummaryView(workout: workout,
+                                onExercise: { path.append(.completedExercise(id, $0)) },
+                                onRecords: { select(.records) })
+                        }
+                    case .completedExercise(let workoutID, let exerciseID):
+                        if let workout = store.data?.history.first(where: { $0.id == workoutID }) {
+                            WorkoutHistoryDetail(workout: workout, exerciseID: exerciseID)
+                        }
                     }
-                    .toolbar(route == .strength ? .visible : .hidden, for: .tabBar)
                 }
             }
         } else if destination == .records {
@@ -181,6 +176,55 @@ private struct WorkoutTabs: View {
             }
         }
         .sheet(isPresented: $creatingRoutine) { RoutineEditor(routine: nil) }
+    }
+}
+
+/// The tab controller owns the bar even when a nested workout screen hosts UIKit or Compose.
+private struct NativeProductTabs<Page: View>: UIViewControllerRepresentable {
+    let selected: ProductTab
+    let barHidden: Bool
+    let icon: (ProductTab) -> String
+    let select: (ProductTab) -> Void
+    let page: (ProductTab) -> Page
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let controller = UITabBarController()
+        controller.viewControllers = ProductTab.companion.ordered.enumerated().map { index, tab in
+            let host = UIHostingController(rootView: page(tab))
+            host.tabBarItem = UITabBarItem(title: tab.label, image: UIImage(systemName: icon(tab)), tag: index)
+            return host
+        }
+        controller.delegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {
+        context.coordinator.select = select
+        let tabs = ProductTab.companion.ordered
+        for (tab, child) in zip(tabs, controller.viewControllers ?? []) {
+            (child as? UIHostingController<Page>)?.rootView = page(tab)
+        }
+        if let index = tabs.firstIndex(of: selected), controller.selectedIndex != index {
+            controller.selectedIndex = index
+        }
+        if #available(iOS 18, *) {
+            if controller.isTabBarHidden != barHidden { controller.setTabBarHidden(barHidden, animated: false) }
+        } else if controller.tabBar.isHidden != barHidden {
+            controller.tabBar.isHidden = barHidden
+            controller.view.setNeedsLayout()
+        }
+    }
+
+    final class Coordinator: NSObject, UITabBarControllerDelegate {
+        var select: (ProductTab) -> Void
+        init(select: @escaping (ProductTab) -> Void) { self.select = select }
+
+        func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+            guard let index = tabBarController.viewControllers?.firstIndex(of: viewController) else { return }
+            select(ProductTab.companion.ordered[index])
+        }
     }
 }
 
@@ -309,7 +353,6 @@ private struct ActiveWorkoutView: View {
                     ExerciseSetEditor(workoutID: workout.id, exerciseID: exercise.id, host: editors.host(for: exercise.id))
                         .navigationTitle(exercise.name)
                         .navigationBarTitleDisplayMode(.inline)
-                        .toolbar(.hidden, for: .tabBar)
                 } label: {
                     LabeledContent(exercise.name) {
                         Text("\(exercise.sets.filter(\.isCompleted).count)/\(exercise.sets.count)세트")
