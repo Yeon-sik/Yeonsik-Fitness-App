@@ -29,6 +29,7 @@ final class WorkoutFlowTests: XCTestCase {
         openRoutine()
         XCTAssertTrue(app.staticTexts["바벨 플랫 벤치 프레스"].exists)
         XCTAssertTrue(app.staticTexts[added].exists)
+        tap(app.navigationBars.buttons.firstMatch)
         tap(app.tabBars.buttons["기록"])
         tap(app.descendants(matching: .any).matching(identifier: "history-ParityBench").firstMatch)
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
