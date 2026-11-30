@@ -7,6 +7,65 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testRoutineRenamePreservesCompletedWorkout() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let name = "ParityBench"
+        let revised = "ParityBench Edited"
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.buttons["무산소 운동"])
+        let routine = app.descendants(matching: .any).matching(identifier: "routine-\(name)").firstMatch
+        // The simulator script completes and snapshots this workout before invoking this test.
+        try XCTSkipUnless(routine.waitForExistence(timeout: 8), "Run scripts/ios/test-workout-simulator.sh to prepare the completed workout.")
+        tap(routine)
+        func openRename() {
+            tap(app.buttons["routine-management"])
+            tap(app.buttons["이름 변경"])
+        }
+        let input = app.textFields.matching(NSPredicate(format: "label == %@", "루틴 이름")).firstMatch
+        let save = bodyControl(app, identifier: "routine-rename-save", label: "이름 저장")
+        func clearName() {
+            tap(input)
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            input.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: name.count))
+            let empty = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == nil OR value == %@", ""), object: input)
+            XCTAssertEqual(XCTWaiter.wait(for: [empty], timeout: 5), .completed, input.debugDescription)
+        }
+        openRename()
+        assertFieldValue(name, in: input)
+        let editor = XCTAttachment(screenshot: app.screenshot())
+        editor.name = "루틴 이름 변경"
+        editor.lifetime = .keepAlways
+        add(editor)
+        clearName()
+        XCTAssertFalse(save.isEnabled)
+        input.typeText("Discard\n")
+        tap(bodyControl(app, identifier: "routine-rename-cancel", label: "취소"))
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10))
+        openRename()
+        assertFieldValue(name, in: input)
+        clearName()
+        input.typeText(" \(revised) \n")
+        tap(save)
+        XCTAssertTrue(app.navigationBars[revised].waitForExistence(timeout: 15))
+
+        app.terminate()
+        app.launch()
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.buttons["무산소 운동"])
+        XCTAssertTrue(app.descendants(matching: .any)["routine-\(revised)"].waitForExistence(timeout: 15))
+        XCTAssertFalse(routine.exists)
+        tap(app.tabBars.buttons["기록"])
+        tap(app.descendants(matching: .any).matching(identifier: "history-\(name)").firstMatch)
+        XCTAssertTrue(app.staticTexts["바벨 플랫 벤치 프레스"].exists)
+        XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
+        XCTAssertTrue(app.staticTexts["RIR 2"].exists)
+        app.terminate()
+    }
+
+    @MainActor
     func testWorkoutSyncShowsAccountAndSignedOutState() {
         let app = XCUIApplication()
         app.launch()
@@ -76,10 +135,10 @@ final class WorkoutFlowTests: XCTestCase {
         add(keyboardScreen)
         tap(app.buttons["다음"])
         tap(app.keyboards.keys["8"])
-        assertBodyWeight("8", in: reps)
+        assertFieldValue("8", in: reps)
         tap(app.buttons["다음"])
         tap(app.keyboards.keys["3"])
-        assertBodyWeight("3", in: rir)
+        assertFieldValue("3", in: rir)
         tap(app.buttons["입력 저장"])
         tapEnabled(complete)
         let screen = XCTAttachment(screenshot: app.screenshot())
@@ -99,16 +158,16 @@ final class WorkoutFlowTests: XCTestCase {
         tap(resume)
         tap(exercise)
         XCTAssertEqual(complete.identifier, firstID)
-        assertBodyWeight("95", in: weight)
-        assertBodyWeight("8", in: reps)
-        assertBodyWeight("3", in: rir)
+        assertFieldValue("95", in: weight)
+        assertFieldValue("8", in: reps)
+        assertFieldValue("3", in: rir)
         enterBodyWeight("99", into: weight, in: app, replacing: "95")
         tap(app.navigationBars.buttons.firstMatch)
         tap(exercise)
-        assertBodyWeight("99", in: weight)
+        assertFieldValue("99", in: weight)
         tap(menu)
         tap(bodyControl(app, identifier: "set-discard-draft", label: "입력 취소"))
-        assertBodyWeight("95", in: weight)
+        assertFieldValue("95", in: weight)
         enterBodyWeight("100", into: weight, in: app, replacing: "95")
         enterBodyWeight("10", into: reps, in: app, replacing: "8")
         enterBodyWeight("2", into: rir, in: app, replacing: "3")
@@ -124,7 +183,7 @@ final class WorkoutFlowTests: XCTestCase {
         tapEnabled(bodyControl(app, identifier: "remove-set-2", label: "2세트 삭제"))
         waitUntilGone(second)
         XCTAssertEqual(complete.identifier, firstID)
-        assertBodyWeight("100", in: weight)
+        assertFieldValue("100", in: weight)
         tap(app.navigationBars.buttons.firstMatch)
         app.terminate()
         app.launch()
@@ -214,12 +273,12 @@ final class WorkoutFlowTests: XCTestCase {
         tap(recordsTab)
         tap(app.buttons["체중 기록"])
         tap(record)
-        assertBodyWeight("70.5", in: input)
+        assertFieldValue("70.5", in: input)
         enterBodyWeight("72.5", into: input, in: app, replacing: "70.5")
         tap(save)
         waitUntilGone(date)
         tap(record)
-        assertBodyWeight("72.5", in: input)
+        assertFieldValue("72.5", in: input)
         tap(bodyControl(app, identifier: "weight-delete", label: "이 기록 삭제"))
         waitUntilGone(record)
 
@@ -254,12 +313,12 @@ final class WorkoutFlowTests: XCTestCase {
         waitUntilGone(weightKind)
         tap(addRecord)
         tap(weightKind)
-        assertBodyWeight("102.06", in: input)
+        assertFieldValue("102.06", in: input)
         tap(save)
         waitUntilGone(date)
         tap(app.buttons["체중 기록"])
         tap(record)
-        assertBodyWeight("102.06", in: input)
+        assertFieldValue("102.06", in: input)
         tap(bodyControl(app, identifier: "weight-delete", label: "이 기록 삭제"))
         waitUntilGone(record)
 
@@ -307,7 +366,7 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func assertBodyWeight(_ text: String, in field: XCUIElement) {
+    private func assertFieldValue(_ text: String, in field: XCUIElement) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), field.debugDescription)
         let committed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [committed], timeout: 5), .completed, field.debugDescription)
@@ -334,7 +393,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), field.debugDescription)
         let keys = app.keyboards.firstMatch.keys
         if !previous.isEmpty {
-            assertBodyWeight(previous, in: field)
+            assertFieldValue(previous, in: field)
             // UIKit places the caret at the tapped glyph. A tap beyond the final digit puts it at the end.
             tapField(atX: field.frame.maxX - 2)
             for _ in previous { tap(keys["Delete"]) }
@@ -346,7 +405,7 @@ final class WorkoutFlowTests: XCTestCase {
         for character in text {
             tap(keys[String(character)])
         }
-        assertBodyWeight(text, in: field)
+        assertFieldValue(text, in: field)
     }
 
     @MainActor

@@ -405,7 +405,7 @@ private fun AppRoot(
     LaunchedEffect(routineState, screen, ownerId) {
         val state = routineState as? RoutineEntryUiState.Error ?: return@LaunchedEffect
         if (state.ownerId == ownerId &&
-            (screen == FitnessScreen.HOME || screen == FitnessScreen.STRENGTH)
+            (screen == FitnessScreen.HOME || screen == FitnessScreen.STRENGTH || screen == FitnessScreen.ROUTINE_DETAIL)
         ) {
             host.toast(state.message)
         }
@@ -2262,6 +2262,7 @@ private fun AppDestination(
                 ownerId,
                 navigation.selectedRoutineId(),
                 routineActions,
+                routineState = routineState,
                 historyState = viewModels.getRoutineEntry().exerciseHistoryState.observeAsState().value,
                 unit = unit,
                 starting = routineStarting,

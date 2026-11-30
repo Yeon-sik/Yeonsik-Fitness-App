@@ -107,3 +107,14 @@ Galaxy A25의 격리 패키지에서 보관한 Room 파일과 WAL을 다시 열�
 같은 실행에서 iPhone용 ARM64 IPA가 생성됐다. 내려받은 IPA는 배포된 SHA-256과 일치했고 벤치 프레스의 종목 이름·부위와 Android 원본 이미지가 들어 있었다. 2026-11-29 연결한 iPhone에 같은 계정으로 서명해 빌드 305 위에 341을 설치했다. 설치 서비스에서 FitnessApp 한 개와 기존 번들·앱·팀 식별자 일치를 확인했다. 실제 첫 실행 후 메인·피트니스·기록·설정 탭을 읽었고, 운동 파일이 v1에서 v3로 이행한 뒤에도 기존 운동·루틴의 ID와 내용이 설치 전 대조값과 일치했다.
 
 2026-11-30 사용자가 iPhone 실기기 검증 완료를 확인하고 기기를 분리했다. 실기기에서 새로 입력한 세션의 원본 대조 파일은 수집되지 않았다. 위의 14개 값은 Galaxy A25·Android 에뮬레이터와 iOS 시뮬레이터의 실제 저장 파일로 확인한 결과다. 검증 자료를 포함한 커밋 `f73ac308`에서도 Android·공통, Android 계측, iOS 시뮬레이터·IPA, 양쪽 기록 비교가 모두 통과했다. [빌드 342](https://github.com/Yeon-sik/Yeonsik-Fitness-App/actions/runs/46168401669)
+
+## 3단계 첫 기능 · 기존 루틴 이름 변경과 운동 이력 보존
+
+두 앱에서 **피트니스 → 무산소 운동 → 기존 루틴 → 더보기 → 이름 변경**을 연다. 같은 Compose 편집창이 기존 이름을 표시하고 공백만 입력하면 저장 버튼을 비활성화한다. 취소하고 다시 열면 기존 이름이 보인다. 저장하면 앞뒤 공백을 제거한 이름이 상세 화면과 루틴 목록에 표시된다. 이미 완료한 운동에는 운동을 시작할 때의 제목과 종목·세트가 남는다.
+
+| 회귀 시나리오 | 대조 기준 |
+| --- | --- |
+| Android 루틴 상세에서 `ParityBench`를 `ParityBench Edited`로 저장 | 상세 제목이 화면을 나가기 전에 바뀐다. 새로 연 Room 연결에서 동일한 루틴 ID와 종목 목록을 읽고, 완료한 `ParityBench` 세션을 편집 전과 대조한다. [화면 검사](../../app/src/androidTest/kotlin/com/yeonsik/fitnessapp/feature/routine/ui/RoutineExerciseHistoryUiTest.kt) · [Room 검사](../../app/src/androidTest/kotlin/com/yeonsik/fitnessapp/feature/workout/data/OrdinaryWorkoutParityTest.kt) |
+| iOS 시뮬레이터에서 같은 루틴을 편집하고 앱을 재실행 | 목록에서 새 이름을 확인하고 기록 탭에서 예전 제목과 `100 lb · 10회 · RIR 2`를 연다. 편집 전후 `workouts.json`을 디코딩해 해당 루틴 이름 한 필드의 변경만 허용한다. [화면 검사](../../iosApp/iosAppUITests/WorkoutFlowTests.swift) · [저장 파일 비교](../../scripts/ios/test-workout-simulator.sh) |
+
+2026-11-30 Android 16의 격리 에뮬레이터에서 Galaxy A25로 만들었던 합성 완료 운동 두 건을 읽었다. 첫 검사에서 저장은 성공했지만 상세 제목이 예전 값에 머물렀다. 상세 화면을 루틴 저장소가 다시 읽은 이름에 연결한 후 같은 경로로 재검사했다. **이름 저장**을 누른 직후 같은 상세 화면에 `ParityBench Edited`와 바벨 플랫 벤치 프레스가 함께 보였다. 앱을 종료하고 SQLite를 다시 열어 원래 루틴 ID, 루틴의 종목 구성, 과거 운동 2건, 종목 기록 2행, 삭제 이력을 포함한 세트 4행의 저장값이 유지된 것을 확인했다.

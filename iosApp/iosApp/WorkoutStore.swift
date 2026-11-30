@@ -236,19 +236,41 @@ final class WorkoutStore: ObservableObject {
     func saveRoutine(_ routine: WorkoutRoutine) async throws {
         var cleaned = routine
         cleaned.name = routine.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        for index in cleaned.exercises.indices {
-            cleaned.exercises[index].name = cleaned.exercises[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = cleaned.exercises[index].name
-            cleaned.exercises[index].catalog = OrdinaryExerciseCatalog.byName[name]
-        }
-        guard !cleaned.name.isEmpty, !cleaned.exercises.isEmpty,
-              cleaned.exercises.allSatisfy({ !$0.name.isEmpty }) else { throw WorkoutError.invalidRoutine }
+        guard !cleaned.name.isEmpty else { throw WorkoutError.invalidRoutine }
         try await change { data in
-            if let index = data.routines.firstIndex(where: { $0.id == cleaned.id }) {
+            let index = data.routines.firstIndex(where: { $0.id == cleaned.id })
+            cleaned.exercises = try Self.cleanedExercises(routine.exercises, existing: index.map { data.routines[$0].exercises } ?? [])
+            if let index {
                 data.routines[index] = cleaned
             } else {
                 data.routines.append(cleaned)
             }
+        }
+    }
+
+    func renameRoutine(id: UUID, name: String) async throws {
+        guard let name = RoutineModelsKt.normalizedRoutineName(name: name) else { throw WorkoutError.invalidRoutine }
+        try await change { data in
+            guard let index = data.routines.firstIndex(where: { $0.id == id }) else { throw WorkoutError.routineUnavailable }
+            data.routines[index].name = name
+        }
+    }
+
+    func updateRoutineExercises(id: UUID, exercises: [RoutineExercise]) async throws {
+        try await change { data in
+            guard let index = data.routines.firstIndex(where: { $0.id == id }) else { throw WorkoutError.routineUnavailable }
+            let updated = try Self.cleanedExercises(exercises, existing: data.routines[index].exercises)
+            data.routines[index].exercises = updated
+        }
+    }
+
+    private static func cleanedExercises(_ exercises: [RoutineExercise], existing: [RoutineExercise]) throws -> [RoutineExercise] {
+        guard !exercises.isEmpty else { throw WorkoutError.invalidRoutine }
+        return try exercises.map { row in
+            let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw WorkoutError.invalidRoutine }
+            if let unchanged = existing.first(where: { $0.id == row.id && $0.name == name }) { return unchanged }
+            return RoutineExercise(id: row.id, name: name, catalog: OrdinaryExerciseCatalog.byName[name])
         }
     }
 

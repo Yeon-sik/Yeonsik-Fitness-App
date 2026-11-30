@@ -23,9 +23,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeonsik.fitness.shared.core.account.AccountScope
 import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
-import com.yeonsik.fitness.shared.feature.exercise.model.BodyPart
-import com.yeonsik.fitness.shared.feature.exercise.model.EquipmentType
-import com.yeonsik.fitness.shared.feature.routine.model.RoutineExerciseInstance
 import com.yeonsik.fitness.shared.feature.workout.api.WorkoutCompletion
 import com.yeonsik.fitness.shared.feature.workout.model.MassUnit
 import com.yeonsik.fitness.shared.feature.workout.model.WorkoutSetInput
@@ -35,6 +32,7 @@ import com.yeonsik.fitnessapp.core.database.FitnessRoomDatabase
 import com.yeonsik.fitnessapp.core.ui.FitnessComposeTheme
 import com.yeonsik.fitnessapp.exercise.ExerciseFamilyCatalog
 import com.yeonsik.fitnessapp.exercise.ExerciseMasterAdapter
+import com.yeonsik.fitnessapp.feature.routine.data.RoutineRepository
 import java.util.UUID
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -48,24 +46,29 @@ class OrdinaryWorkoutParityTest {
     private val database = "ordinary-parity-${UUID.randomUUID()}.db"
     private val owner = AccountScope("ordinary-set-fixture")
 
-    private fun <T> reopen(block: (WorkoutRepositoryImplementation) -> T): T {
+    private fun <T> withDatabase(block: (FitnessRoomDatabase) -> T): T {
         val room = Room.databaseBuilder(context, FitnessRoomDatabase::class.java, database).build()
-        return try { block(WorkoutRepositoryImplementation(room, context)) } finally { room.close() }
+        return try { block(room) } finally { room.close() }
     }
+
+    private fun <T> reopen(block: (WorkoutRepositoryImplementation) -> T): T =
+        withDatabase { block(WorkoutRepositoryImplementation(it, context)) }
 
     @Test fun firstSetKeepsItsIdentityAndInputThroughEditDeletionResumeAndHistory() {
         val preset = requireNotNull(ExerciseFamilyCatalog.load(context).runtimeCatalog().preset("chest_barbell_flat_bench_press"))
         val draft = ExerciseMasterAdapter.toRoutineExerciseDraft(preset)
-        val bench = RoutineExerciseInstance("bench", draft.exerciseId, draft.nameKo,
-            requireNotNull(BodyPart.fromId(draft.bodyPartId)).labelKo, draft.primarySubPart.orEmpty(),
-            requireNotNull(EquipmentType.fromId(draft.equipmentVariantId)).labelKo,
-            requireNotNull(draft.recordType), 1, draft.familyIdentity)
         val original = WorkoutSetInput(43.09127515, 8, null, null, null, null, 3, null, true,
             LoadState.EXTERNAL_LOAD, 95.0, MassUnit.LB)
         val edited = original.copy(weightKg = 45.359237, inputLoadValue = 100.0, reps = 10, rir = 2)
         try {
+            val (routineId, bench) = withDatabase { room ->
+                val routines = RoutineRepository(room, context, owner.ownerId)
+                val id = requireNotNull(routines.createRoutine(owner, "ParityBench"))
+                assertTrue(routines.addExercise(owner, id, draft))
+                id to routines.routineExercises(owner, id).single()
+            }
             val (record, exercise, firstSet) = reopen { repository ->
-                val record = repository.createSessionFromRoutine(owner, "2026-11-27", "ParityBench", "routine", listOf(bench))
+                val record = repository.createSessionFromRoutine(owner, "2026-11-27", "ParityBench", routineId, listOf(bench))
                 val exercise = requireNotNull(repository.loadSession(owner, record)).exercises.single().id
                 repository.ensureInitialSet(owner, record, exercise)
                 val firstSet = requireNotNull(repository.loadExerciseDetail(owner, record, exercise)).sets.single().id
@@ -90,9 +93,20 @@ class OrdinaryWorkoutParityTest {
                 assertEquals(record, repository.latestInProgressSession(owner))
                 assertEquals(WorkoutCompletion.COMPLETED, repository.completeIfEligible(owner, record))
             }
+            val beforeRename = reopen { requireNotNull(it.loadSession(owner, record)) }
+            withDatabase { room ->
+                assertTrue(RoutineRepository(room, context, owner.ownerId).renameRoutine(owner, routineId, "ParityBench Edited"))
+            }
+            withDatabase { room ->
+                val routines = RoutineRepository(room, context, owner.ownerId)
+                assertEquals("ParityBench Edited", routines.routineName(owner, routineId))
+                assertEquals(listOf(bench), routines.routineExercises(owner, routineId))
+            }
             reopen { repository ->
                 assertNull(repository.latestInProgressSession(owner))
                 val session = requireNotNull(repository.loadSession(owner, record))
+                assertEquals("ParityBench", session.title)
+                assertEquals(beforeRename, session)
                 assertEquals("completed", session.status)
                 assertEquals(1, session.completedSetCount)
                 assertEquals(453.59237, session.totalVolumeKg, 1e-8)

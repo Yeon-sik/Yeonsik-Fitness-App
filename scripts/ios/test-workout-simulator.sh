@@ -28,22 +28,27 @@ print(max(iphones)[-1])
 
 # Boot explicitly so XCTest can reuse an already running device.
 xcrun simctl bootstatus "$simulator" -b
-if ! xcodebuild \
-    -project iosApp/iosApp.xcodeproj \
-    -scheme YeonsikIosProof \
-    -configuration Debug \
-    -destination "platform=iOS Simulator,id=$simulator" \
-    -derivedDataPath "$derived_data" \
-    -resultBundlePath "$output/WorkoutSmoke-$(date +%s).xcresult" \
-    -parallel-testing-enabled NO \
-    ARCHS="$(uname -m)" \
-    CODE_SIGNING_ALLOWED=NO \
-    test; then
-    xcrun simctl bootstatus "$simulator" -b || true
-    xcrun simctl spawn "$simulator" log show --last 10m --style compact \
-        --predicate 'process == "YeonsikIosProof" AND eventMessage CONTAINS "Uncaught Kotlin exception"' || true
-    exit 1
-fi
+rename_case='YeonsikIosProofUITests/WorkoutFlowTests/testRoutineRenamePreservesCompletedWorkout'
+run_tests() {
+    local phase="$1"
+    shift
+    if ! xcodebuild \
+        -project iosApp/iosApp.xcodeproj \
+        -scheme YeonsikIosProof \
+        -configuration Debug \
+        -destination "platform=iOS Simulator,id=$simulator" \
+        -derivedDataPath "$derived_data" \
+        -resultBundlePath "$output/WorkoutSmoke-$phase-$(date +%s).xcresult" \
+        -parallel-testing-enabled NO \
+        ARCHS="$(uname -m)" \
+        CODE_SIGNING_ALLOWED=NO "$@"; then
+        xcrun simctl bootstatus "$simulator" -b || true
+        xcrun simctl spawn "$simulator" log show --last 10m --style compact \
+            --predicate 'process == "YeonsikIosProof" AND eventMessage CONTAINS "Uncaught Kotlin exception"' || true
+        return 1
+    fi
+}
+run_tests workout "-skip-testing:$rename_case" test
 
 records_path() {
     local container
@@ -101,6 +106,24 @@ body_after="$(shasum -a 256 "$reinstalled_body_records" | cut -d ' ' -f 1)"
 xcrun simctl launch "$simulator" "$bundle_id"
 python3 scripts/ios/test-workout-store-migration.py "$simulator" "$bundle_id" "$reinstalled_records"
 echo 'Workout and body stores preserved byte-for-byte after simulator install over existing app.'
+
+# The first phase leaves a real completed workout. Compare the entire store across a UI rename.
+cp "$reinstalled_records" "$output/workout-before-rename.json"
+run_tests rename "-only-testing:$rename_case" test-without-building
+xcrun simctl bootstatus "$simulator" -b
+python3 - "$output/workout-before-rename.json" "$(records_path FitnessWorkout/workouts.json)" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+before, after = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:])
+workout, = [record for record in before["history"] if record["title"] == "ParityBench"]
+routine, = [entry for entry in before["routines"] if entry["id"] == workout["routineID"]]
+assert routine["name"] == workout["title"] and workout["completedAt"] is not None
+routine["name"] = "ParityBench Edited"
+assert before == after, "Renaming a routine must change only that routine's name in the stored workout data"
+print("Routine rename survived relaunch. All historical workouts, exercise instances and sets matched the pre-edit store.")
+PY
 if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
     xcrun simctl shutdown "$simulator"
 fi

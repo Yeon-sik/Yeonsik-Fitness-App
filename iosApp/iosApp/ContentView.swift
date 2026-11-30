@@ -231,6 +231,7 @@ private struct NativeProductTabs<Page: View>: UIViewControllerRepresentable {
 private struct RoutineView: View {
     @EnvironmentObject private var store: WorkoutStore
     @State private var editing = false
+    @State private var renaming = false
     @State private var error: String?
     let routineID: UUID
     let openWorkout: () -> Void
@@ -257,9 +258,21 @@ private struct RoutineView: View {
         }
         .navigationTitle(routine.name)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("편집") { editing = true } }
+            ToolbarItem(placement: .primaryAction) {
+                Menu("더보기") {
+                    Button("이름 변경") { renaming = true }
+                    Button("종목 편집") { editing = true }
+                }
+                .accessibilityIdentifier("routine-management")
+                .disabled(store.isWorking || renaming)
+            }
         }
         .sheet(isPresented: $editing) { RoutineEditor(routine: routine) }
+        .overlay {
+            if renaming {
+                RoutineRenameController(routine: routine, store: store, onDismiss: { renaming = false })
+            }
+        }
         .workoutError($error)
     }
 
@@ -271,6 +284,26 @@ private struct RoutineView: View {
             } catch { self.error = error.localizedDescription }
         }
     }
+}
+
+private struct RoutineRenameController: UIViewControllerRepresentable {
+    let routine: WorkoutRoutine
+    let store: WorkoutStore
+    let onDismiss: () -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        IosRoutineRenameKt.makeRoutineRenameViewController(routineId: routine.id.uuidString, name: routine.name,
+            onDismiss: onDismiss, onSave: { name, reply in
+                Task { @MainActor in
+                    do {
+                        try await store.renameRoutine(id: routine.id, name: name)
+                        reply.finish(error: nil)
+                    } catch { reply.finish(error: error.localizedDescription) }
+                }
+            })
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
 private struct RoutineEditor: View {
@@ -289,9 +322,11 @@ private struct RoutineEditor: View {
         NavigationStack {
             Form {
                 if let error { Text(error).foregroundStyle(.red) }
-                Section("루틴") {
-                    TextField("루틴 이름", text: $draft.name)
-                        .accessibilityIdentifier("routine-name")
+                if routine == nil {
+                    Section("루틴") {
+                        TextField("루틴 이름", text: $draft.name)
+                            .accessibilityIdentifier("routine-name")
+                    }
                 }
                 Section("종목") {
                     ForEach($draft.exercises) { $exercise in
@@ -307,7 +342,7 @@ private struct RoutineEditor: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(routine == nil ? "루틴 만들기" : "루틴 편집")
+            .navigationTitle(routine == nil ? "루틴 만들기" : "종목 편집")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -326,7 +361,11 @@ private struct RoutineEditor: View {
     private func save() {
         Task {
             do {
-                try await store.saveRoutine(draft)
+                if let routine {
+                    try await store.updateRoutineExercises(id: routine.id, exercises: draft.exercises)
+                } else {
+                    try await store.saveRoutine(draft)
+                }
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }
