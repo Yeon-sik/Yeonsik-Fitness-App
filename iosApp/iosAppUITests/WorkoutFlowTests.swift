@@ -7,6 +7,37 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testCatalogAppendPreservesCompletedWorkout() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let name = "ParityBench Edited"
+        let added = "머신 디클라인 체스트 프레스"
+        func openRoutine() {
+            tap(app.tabBars.buttons["피트니스"])
+            tap(app.buttons["무산소 운동"])
+            tap(app.descendants(matching: .any).matching(identifier: "routine-\(name)").firstMatch)
+        }
+        app.launch()
+        openRoutine()
+        tap(app.buttons["add-catalog-exercise"])
+        let pick = bodyControl(app, identifier: "catalog-select-chest_machine_decline_chest_press", label: "\(added) 선택")
+        tap(pick)
+        tap(bodyControl(app, identifier: "exercise-picker-confirm", label: "1개 종목 추가"))
+        XCTAssertTrue(app.staticTexts[added].waitForExistence(timeout: 15))
+        app.terminate()
+        app.launch()
+        openRoutine()
+        XCTAssertTrue(app.staticTexts["바벨 플랫 벤치 프레스"].exists)
+        XCTAssertTrue(app.staticTexts[added].exists)
+        tap(app.tabBars.buttons["기록"])
+        tap(app.descendants(matching: .any).matching(identifier: "history-ParityBench").firstMatch)
+        XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
+        XCTAssertTrue(app.staticTexts["RIR 2"].exists)
+        XCTAssertFalse(app.staticTexts[added].exists)
+        app.terminate()
+    }
+
+    @MainActor
     func testRoutineRenamePreservesCompletedWorkout() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

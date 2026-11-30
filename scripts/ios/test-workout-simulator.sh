@@ -48,7 +48,8 @@ run_tests() {
         return 1
     fi
 }
-run_tests workout "-skip-testing:$rename_case" test
+catalog_case='YeonsikIosProofUITests/WorkoutFlowTests/testCatalogAppendPreservesCompletedWorkout'
+run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" test
 
 records_path() {
     local container
@@ -123,6 +124,26 @@ assert routine["name"] == workout["title"] and workout["completedAt"] is not Non
 routine["name"] = "ParityBench Edited"
 assert before == after, "Renaming a routine must change only that routine's name in the stored workout data"
 print("Routine rename survived relaunch. All historical workouts, exercise instances and sets matched the pre-edit store.")
+PY
+cp "$(records_path FitnessWorkout/workouts.json)" "$output/workout-before-catalog.json"
+run_tests catalog "-only-testing:$catalog_case" test-without-building
+xcrun simctl bootstatus "$simulator" -b
+python3 - "$output/workout-before-catalog.json" "$(records_path FitnessWorkout/workouts.json)" "$output/catalog-ios.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+before, after = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:3])
+routine, = [row for row in before["routines"] if row["name"] == "ParityBench Edited"]
+updated, = [row for row in after["routines"] if row["id"] == routine["id"]]
+projection = [{"id": row["catalog"]["id"], "name": row["catalog"]["canonicalName"], "order": i}
+              for i, row in enumerate(updated["exercises"], start=1)]
+added = updated["exercises"].pop()
+assert added["catalog"]["id"] == "chest_machine_decline_chest_press"
+assert added["id"] not in {row["id"] for row in routine["exercises"]}
+assert before == after, "Appending must preserve existing routines, completed exercises and sets"
+Path(sys.argv[3]).write_text(json.dumps(projection, ensure_ascii=False), encoding="utf-8")
+print("iOS persisted catalog after restart:", projection)
 PY
 if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
     xcrun simctl shutdown "$simulator"

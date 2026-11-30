@@ -230,6 +230,7 @@ private struct NativeProductTabs<Page: View>: UIViewControllerRepresentable {
 
 private struct RoutineView: View {
     @EnvironmentObject private var store: WorkoutStore
+    @State private var addingExercises = false
     @State private var showingActions = false
     @State private var editing = false
     @State private var renaming = false
@@ -247,6 +248,8 @@ private struct RoutineView: View {
         List {
             Section("종목") {
                 ForEach(routine.exercises) { Text($0.displayName) }
+                Button("종목 추가") { addingExercises = true }
+                    .accessibilityIdentifier("add-catalog-exercise")
             }
             Section {
                 if store.data?.inProgress != nil {
@@ -270,6 +273,19 @@ private struct RoutineView: View {
                     }
             }
         }
+        .sheet(isPresented: $addingExercises) {
+            NavigationStack {
+                RoutineCatalogController(routineID: routine.id, store: store, onSaved: { addingExercises = false })
+                    .navigationTitle("종목 추가")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("닫기") { addingExercises = false }.disabled(store.isWorking)
+                        }
+                    }
+                    .interactiveDismissDisabled(store.isWorking)
+            }
+        }
         .sheet(isPresented: $editing) { RoutineEditor(routine: routine) }
         .overlay {
             if renaming {
@@ -287,6 +303,28 @@ private struct RoutineView: View {
             } catch { self.error = error.localizedDescription }
         }
     }
+}
+
+private struct RoutineCatalogController: UIViewControllerRepresentable {
+    let routineID: UUID
+    let store: WorkoutStore
+    let onSaved: () -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let choices = OrdinaryExerciseCatalog.entries.map {
+            CatalogChoice(id: $0.metadata.id, name: $0.name, displayName: $0.name, englishName: $0.englishName)
+        }
+        return IosCatalogPickerKt.makeCatalogPickerViewController(catalog: choices, onSaved: onSaved) { ids, reply in
+            Task { @MainActor in
+                do {
+                    try await store.appendCatalogExercises(to: routineID, ids: ids)
+                    reply.finish(error: nil)
+                } catch { reply.finish(error: error.localizedDescription) }
+            }
+        }
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
 private struct RoutineRenameController: UIViewControllerRepresentable {

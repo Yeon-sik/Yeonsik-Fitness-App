@@ -141,7 +141,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ordinary-workout-android
-          path: build/parity/android.json
+          path: |
+            build/parity/android.json
+            build/parity/catalog-android.json
           if-no-files-found: error
           overwrite: true
 
@@ -189,7 +191,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ordinary-workout-ios
-          path: build/ios-sideload/ios.json
+          path: |
+            build/ios-sideload/ios.json
+            build/ios-sideload/catalog-ios.json
           if-no-files-found: error
           overwrite: true
 
@@ -233,3 +237,5 @@ jobs:
           path: build/parity
           merge-multiple: true
       - run: python3 scripts/cloud/compare-ordinary-workout.py build/parity/android.json build/parity/ios.json
+      - name: Compare catalog identity and persisted routine order
+        run: python3 scripts/cloud/compare-routine-catalog.py build/parity/catalog-android.json build/parity/catalog-ios.json

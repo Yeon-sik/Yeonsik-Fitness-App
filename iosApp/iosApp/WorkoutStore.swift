@@ -19,8 +19,8 @@ struct OrdinaryExerciseMetadata: Codable, Sendable {
     let equipment: String
 }
 
-private enum OrdinaryExerciseCatalog {
-    private struct Entry: Decodable {
+enum OrdinaryExerciseCatalog {
+    struct Entry: Decodable {
         let name: String
         let englishName: String
         let metadata: OrdinaryExerciseMetadata
@@ -28,11 +28,15 @@ private enum OrdinaryExerciseCatalog {
     }
 
     // Only unambiguous, exact catalog names identify manually entered ordinary exercises.
-    static let byName: [String: OrdinaryExerciseMetadata] = {
+    static let entries: [Entry] = {
         guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json",
                                         subdirectory: "WorkoutSummary"),
               let data = try? Data(contentsOf: url),
-              let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [:] }
+              let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
+        return entries
+    }()
+
+    static let byName: [String: OrdinaryExerciseMetadata] = {
         let names = entries.flatMap { entry in
             Set([entry.name, entry.englishName]).filter { !$0.isEmpty }.map { ($0, entry.metadata) }
         }
@@ -255,6 +259,22 @@ final class WorkoutStore: ObservableObject {
         try await change { data in
             guard let index = data.routines.firstIndex(where: { $0.id == id }) else { throw WorkoutError.routineUnavailable }
             data.routines[index].name = name
+        }
+    }
+
+    func appendCatalogExercises(to routineID: UUID, ids: [String]) async throws {
+        guard !ids.isEmpty, Set(ids).count == ids.count else { throw WorkoutError.invalidRoutine }
+        let additions = try ids.map { id -> RoutineExercise in
+            guard let entry = OrdinaryExerciseCatalog.entries.first(where: { $0.metadata.id == id }) else {
+                throw WorkoutError.invalidRoutine
+            }
+            return RoutineExercise(name: entry.name, catalog: entry.metadata)
+        }
+        try await change { data in
+            guard let index = data.routines.firstIndex(where: { $0.id == routineID }) else {
+                throw WorkoutError.routineUnavailable
+            }
+            data.routines[index].exercises.append(contentsOf: additions)
         }
     }
 

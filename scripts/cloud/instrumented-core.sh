@@ -105,3 +105,4 @@ if (( ${#failed[@]} > 0 )); then
   exit 1
 fi
 echo "All ${#classes[@]} core instrumentation classes passed."
+python3 scripts/cloud/test-catalog-append-android.py
