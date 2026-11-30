@@ -230,6 +230,7 @@ private struct NativeProductTabs<Page: View>: UIViewControllerRepresentable {
 
 private struct RoutineView: View {
     @EnvironmentObject private var store: WorkoutStore
+    @State private var showingActions = false
     @State private var editing = false
     @State private var renaming = false
     @State private var error: String?
@@ -245,7 +246,7 @@ private struct RoutineView: View {
     private func routineList(_ routine: WorkoutRoutine) -> some View {
         List {
             Section("종목") {
-                ForEach(routine.exercises) { Text($0.name) }
+                ForEach(routine.exercises) { Text($0.displayName) }
             }
             Section {
                 if store.data?.inProgress != nil {
@@ -259,12 +260,14 @@ private struct RoutineView: View {
         .navigationTitle(routine.name)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu("더보기") {
-                    Button("이름 변경") { renaming = true }
-                    Button("종목 편집") { editing = true }
-                }
-                .accessibilityIdentifier("routine-management")
-                .disabled(store.isWorking || renaming)
+                Button("더보기") { showingActions = true }
+                    .accessibilityIdentifier("routine-management")
+                    .disabled(store.isWorking || renaming)
+                    .confirmationDialog("루틴 관리", isPresented: $showingActions) {
+                        Button("이름 변경") { renaming = true }
+                        Button("종목 편집") { editing = true }
+                        Button("취소", role: .cancel) {}
+                    }
             }
         }
         .sheet(isPresented: $editing) { RoutineEditor(routine: routine) }

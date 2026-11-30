@@ -19,6 +19,7 @@ final class WorkoutFlowTests: XCTestCase {
         // The simulator script completes and snapshots this workout before invoking this test.
         try XCTSkipUnless(routine.waitForExistence(timeout: 8), "Run scripts/ios/test-workout-simulator.sh to prepare the completed workout.")
         tap(routine)
+        XCTAssertTrue(app.staticTexts["바벨 플랫 벤치 프레스"].waitForExistence(timeout: 10))
         func openRename() {
             tap(app.buttons["routine-management"])
             tap(app.buttons["이름 변경"])

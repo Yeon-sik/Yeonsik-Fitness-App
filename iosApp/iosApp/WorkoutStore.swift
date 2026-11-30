@@ -7,6 +7,8 @@ struct RoutineExercise: Codable, Identifiable, Sendable {
     var id = UUID()
     var name: String
     var catalog: OrdinaryExerciseMetadata?
+
+    var displayName: String { catalog?.canonicalName ?? name }
 }
 
 struct OrdinaryExerciseMetadata: Codable, Sendable {
@@ -283,7 +285,7 @@ final class WorkoutStore: ObservableObject {
             data.inProgress = LoggedWorkout(
                 id: UUID(), routineID: routine.id, title: routine.name, startedAt: Date(), completedAt: nil,
                 exercises: routine.exercises.map { LoggedExercise(id: UUID(), routineExerciseID: $0.id,
-                    name: $0.catalog?.canonicalName ?? $0.name, catalog: $0.catalog,
+                    name: $0.displayName, catalog: $0.catalog,
                     sets: [LoggedSet(unit: IosDisplaySettings.shared.unit == .lb ? .lb : .kg)]) }
             )
         }
