@@ -2,14 +2,13 @@ package com.yeonsik.fitnessapp.feature.workout.data
 
 import com.yeonsik.fitness.shared.core.account.AccountScope
 import com.yeonsik.fitness.shared.feature.cardio.api.CardioRepositoryApi
-import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
 import com.yeonsik.fitness.shared.feature.dailyworkout.DailyHeartRateSample
 import com.yeonsik.fitness.shared.feature.dailyworkout.DailyWorkoutLocalReader
 import com.yeonsik.fitness.shared.feature.dailyworkout.LocalDailyWorkouts
 import com.yeonsik.fitness.shared.feature.dailyworkout.LocalWorkoutReference
 import com.yeonsik.fitness.shared.feature.dailyworkout.DailyWorkoutExercise
 import com.yeonsik.fitness.shared.feature.dailyworkout.DailyWorkoutKind
-import com.yeonsik.fitness.shared.feature.dailyworkout.DailyWorkoutSet
+import com.yeonsik.fitness.shared.feature.dailyworkout.recordedDailySet
 import com.yeonsik.fitness.shared.feature.dailyworkout.DailyWorkoutSource
 import com.yeonsik.fitness.shared.feature.dailyworkout.WorkoutDay
 import com.yeonsik.fitness.shared.feature.dailyworkout.WorkoutOrigin
@@ -111,22 +110,7 @@ internal class WorkoutDailyReadRepository(
                 manualHeartRateBpm = row.averageHeartRate?.takeIf { it.isFinite() && it > 0 },
                 exercises = workout.exercises.map { entry ->
                     DailyWorkoutExercise(entry.name, entry.completedSets.map { set ->
-                        DailyWorkoutSet(
-                            weightKg = when (set.loadState) {
-                                LoadState.ADDED_WEIGHT -> set.addedWeightKg
-                                LoadState.ASSISTED -> set.assistedWeightKg
-                                else -> set.weightKg
-                            }.takeIf { it.isFinite() && (it > 0 || it == 0.0 && set.inputLoadValue == 0.0) },
-                            reps = set.actualReps.takeIf { it > 0 },
-                            rir = set.rir,
-                            durationSeconds = set.durationSeconds.takeIf { it > 0 },
-                            distanceMeters = set.distanceMeters.takeIf { it.isFinite() && it > 0 },
-                            loadState = set.loadState?.id(),
-                            setType = set.setType.id,
-                            id = set.id,
-                            inputLoad = set.inputLoadValue,
-                            inputUnit = set.inputLoadUnit?.id
-                        )
+                        recordedDailySet(set, set.id)
                     }, entry.id)
                 },
                 totalVolumeKg = workout.totalVolumeKg,

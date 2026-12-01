@@ -228,6 +228,43 @@ class WorkoutSetRecordingUiTest {
         screenshot("ordinary-set-at-rest.png")
     }
 
+    @Test fun timedSetRecordsSecondsWithoutWeightOrRir() {
+        val exercise = occurrence.copy(exerciseId = "abs_bodyweight_plank", name = "플랭크", recordType = "time")
+        val row = set("plank", 1, null).copy(weightKg = 0.0, actualReps = 0, rir = null,
+            loadState = LoadState.BODYWEIGHT, inputLoadValue = null, inputLoadUnit = null)
+        val fixture = show(WorkoutExerciseDetail("record", exercise, listOf(exercise), listOf(row)))
+        compose.onNode(hasContentDescription("시간(초)") and hasSetTextAction()).performScrollTo().replaceValue("45")
+        compose.onNode(hasContentDescription("RIR") and hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("1세트 완료").performScrollTo().performClick()
+        compose.runOnIdle {
+            val saved = fixture.saved.single()
+            assertEquals(45, saved.durationSeconds)
+            assertNull(saved.weightKg)
+            assertNull(saved.reps)
+            assertNull(saved.rir)
+            assertEquals(LoadState.BODYWEIGHT, saved.loadState)
+        }
+    }
+
+    @Test fun assistedSetRetainsEnteredPoundsAndSeparateCanonicalAssistance() {
+        val exercise = occurrence.copy(exerciseId = "back_machine_assisted_pull_up", name = "어시스트 풀업", recordType = "assisted_weight_reps")
+        val row = set("assisted", 1, null).copy(weightKg = 0.0, actualReps = 0, rir = null,
+            loadState = LoadState.ASSISTED, inputLoadValue = null, inputLoadUnit = MassUnit.LB)
+        val fixture = show(WorkoutExerciseDetail("record", exercise, listOf(exercise), listOf(row)))
+        compose.onNode(hasContentDescription("보조(lb)") and hasSetTextAction()).performScrollTo().replaceValue("35")
+        compose.onNode(hasContentDescription("횟수") and hasSetTextAction()).performScrollTo().replaceValue("8")
+        compose.onNodeWithContentDescription("1세트 완료").performScrollTo().performClick()
+        compose.runOnIdle {
+            val saved = fixture.saved.single()
+            assertNull(saved.weightKg)
+            assertEquals(15.87573295, requireNotNull(saved.assistedWeightKg), 1e-9)
+            assertEquals(35.0, requireNotNull(saved.inputLoadValue), 0.0)
+            assertEquals(MassUnit.LB, saved.inputLoadUnit)
+            assertEquals(8, saved.reps)
+            assertEquals(LoadState.ASSISTED, saved.loadState)
+        }
+    }
+
     @Test fun inlineRemovalKeepsFirstSetAndExistingMenuUsesTheSameProtection() {
         val fixture = show(detail(listOf(set("set-1", 1, 45), set("set-2", 2, 60))))
         compose.onNodeWithTag("workout-set-record-box").performScrollTo()

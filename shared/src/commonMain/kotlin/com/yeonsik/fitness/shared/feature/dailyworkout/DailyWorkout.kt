@@ -1,5 +1,8 @@
 package com.yeonsik.fitness.shared.feature.dailyworkout
 
+import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
+import com.yeonsik.fitness.shared.feature.workout.model.WorkoutSet
+
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -46,6 +49,22 @@ data class DailyWorkoutSet(
     val inputLoad: Double? = null,
     val inputUnit: String? = null
 )
+
+fun recordedDailySet(set: WorkoutSet, id: String): DailyWorkoutSet {
+    val load = when (set.loadState) {
+        LoadState.ADDED_WEIGHT -> set.addedWeightKg
+        LoadState.ASSISTED, LoadState.BAND_ASSISTED -> set.assistedWeightKg
+        else -> set.weightKg
+    }
+    return DailyWorkoutSet(
+        weightKg = load.takeIf { it.isFinite() && (it > 0 || it == 0.0 && set.inputLoadValue == 0.0) },
+        reps = set.actualReps.takeIf { it > 0 }, rir = set.rir,
+        durationSeconds = set.durationSeconds.takeIf { it > 0 },
+        distanceMeters = set.distanceMeters.takeIf { it.isFinite() && it > 0 },
+        loadState = set.loadState?.id, setType = set.setType.id, id = id,
+        inputLoad = set.inputLoadValue, inputUnit = set.inputLoadUnit?.id
+    )
+}
 
 @Serializable
 data class DailyWorkoutExercise(val name: String, val sets: List<DailyWorkoutSet>, val id: String? = null)

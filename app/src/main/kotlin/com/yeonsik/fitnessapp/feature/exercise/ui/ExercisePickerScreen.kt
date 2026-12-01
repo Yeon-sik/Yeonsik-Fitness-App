@@ -285,10 +285,10 @@ private fun ExercisePickerReady(
             ExercisePickerVariantSheet(result, state, actions)
         }
         if (showManualEntry) {
-            ManualWorkoutExerciseDialog(queryDraft, onDismiss = { showManualEntry = false }) { exercise ->
+            ManualWorkoutExerciseDialog(queryDraft, onDismiss = { showManualEntry = false }, onConfirm = { exercise ->
                 showManualEntry = false
                 actions.chooseManual(exercise)
-            }
+            })
         }
     }
 }

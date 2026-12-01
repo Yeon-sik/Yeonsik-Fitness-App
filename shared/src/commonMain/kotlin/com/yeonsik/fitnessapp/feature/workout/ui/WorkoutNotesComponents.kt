@@ -13,7 +13,7 @@ import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 
 /** Plain content and callbacks; drafts belong to this account/record/field, not to set editors. */
 @Composable
-internal fun WorkoutNoteField(
+fun WorkoutNoteField(
     identity: String,
     title: String,
     value: String,
@@ -59,24 +59,13 @@ internal fun WorkoutNoteField(
             } else if (expanded) {
                 if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it; failed = false },
-                    label = { Text(title) },
-                    placeholder = { Text(placeholder) },
-                    enabled = !saving,
-                    isError = tooLong || failed,
-                    minLines = 3,
-                    maxLines = 6,
-                    supportingText = {
-                        Text(when {
-                            tooLong -> "메모는 ${WORKOUT_NOTE_MAX_LENGTH}자까지 저장할 수 있습니다."
-                            failed -> "저장하지 못했습니다. 내용을 유지했으니 다시 저장하세요."
-                            else -> "${draft.length}/${WORKOUT_NOTE_MAX_LENGTH} · 저장을 눌러 반영하세요."
-                        })
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("$tag-input")
-                )
+                val support = when {
+                    tooLong -> "메모는 ${WORKOUT_NOTE_MAX_LENGTH}자까지 저장할 수 있습니다."
+                    failed -> "저장하지 못했습니다. 내용을 유지했으니 다시 저장하세요."
+                    else -> "${draft.length}/${WORKOUT_NOTE_MAX_LENGTH} · 저장을 눌러 반영하세요."
+                }
+                WorkoutNoteInput(draft, { draft = it; failed = false }, title, placeholder, !saving,
+                    tooLong || failed, support, "$tag-input")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
                         onClick = {
@@ -106,3 +95,7 @@ internal fun WorkoutNoteField(
         }
     }
 }
+
+@Composable
+internal expect fun WorkoutNoteInput(value: String, edit: (String) -> Unit, title: String, placeholder: String,
+                                     enabled: Boolean, error: Boolean, support: String, tag: String)

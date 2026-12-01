@@ -10,6 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import com.yeonsik.fitness.shared.feature.cardio.ui.CardioRecordingActions
+import com.yeonsik.fitness.shared.feature.cardio.ui.CardioSessionFacts
 import com.yeonsik.fitnessapp.BuildConfig
 import com.yeonsik.fitness.shared.feature.cardio.model.CardioActivityType
 import com.yeonsik.fitnessapp.cardio.CardioMetrics
@@ -52,17 +54,8 @@ internal fun CardioSessionScreen(
         status = FitnessSemanticStatus.INFO, title = "측정 안내",
         message = cardioMeasurementExplanation(session, elapsedSeconds)
     )
-    if (session.status == CardioSessionSnapshot.STATUS_TRACKING) {
-        FitnessButton(onClick = actions::pause, Modifier.fillMaxWidth()) { Text("일시정지") }
-    } else if (session.status == CardioSessionSnapshot.STATUS_PAUSED) {
-        FitnessButton(onClick = actions::resume, Modifier.fillMaxWidth()) { Text("계속") }
-    }
-    if (session.status != CardioSessionSnapshot.STATUS_COMPLETED) {
-        FitnessOutlinedButton(onClick = actions::editAverageHeartRate, Modifier.fillMaxWidth()) {
-            Text("평균 심박수")
-        }
-        FitnessButton(onClick = actions::finish, Modifier.fillMaxWidth()) { Text("완료") }
-    }
+    CardioRecordingActions(session.status, onPause = actions::pause, onResume = actions::resume,
+        onHeartRate = actions::editAverageHeartRate, onFinish = actions::finish)
 }
 
 @Composable
@@ -143,30 +136,5 @@ internal fun CardioSummaryScreen(
                 CardioRouteMap(route)
             }
         }
-    }
-}
-
-
-/** Common record facts adapt to available values rather than assuming every activity collects GPS. */
-@Composable
-private fun CardioSessionFacts(session: CardioSessionSnapshot, elapsedSeconds: Int) {
-    FitnessFactRow(
-        first = { FitnessFactCard("시간", CardioMetrics.formatElapsed(elapsedSeconds), "운동 시간") },
-        second = { FitnessFactCard("평균 심박수",
-            if (CardioMetrics.hasAverageHeartRate(session.averageHeartRateBpm))
-                "${CardioMetrics.formatAverageHeartRate(session.averageHeartRateBpm)} bpm" else "미측정",
-            "직접 입력 · 선택") }
-    )
-    if (session.usesGps || session.canInputManualDistance) {
-        val distance = session.recordedDistanceMeters
-        val source = if (session.usesGps) "GPS 기준" else "기구 표시값 · 직접 입력"
-        FitnessFactRow(
-            first = { FitnessFactCard("거리",
-                if (distance != null && (!session.usesGps || session.acceptedPointCount > 0))
-                    "${CardioMetrics.formatDistanceKilometers(distance)} km" else "미측정", source) },
-            second = { FitnessFactCard("평균 페이스",
-                cardioPaceDisplay(elapsedSeconds, distance ?: 0.0), source) }
-        )
-        FitnessFactCard("평균 속도", cardioSpeedDisplay(elapsedSeconds, distance ?: 0.0), source)
     }
 }

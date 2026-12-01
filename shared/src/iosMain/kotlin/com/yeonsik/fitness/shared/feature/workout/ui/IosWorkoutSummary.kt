@@ -16,29 +16,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
 import com.yeonsik.fitness.shared.feature.exercise.model.BodyPart
+import com.yeonsik.fitness.shared.feature.exercise.model.EquipmentType
 import com.yeonsik.fitness.shared.feature.settings.IosDisplaySettings
 import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitness.shared.feature.workout.model.*
 import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 import com.yeonsik.fitnessapp.core.ui.FitnessSemanticStatus
 import com.yeonsik.fitnessapp.core.ui.FitnessStatusBadge
+import com.yeonsik.fitnessapp.feature.workout.ui.WorkoutNoteField
 import platform.Foundation.NSBundle
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageView
 import platform.UIKit.UIViewContentMode
 import platform.UIKit.UIViewController
 
-fun iosSummarySet(id: String, index: Int, weightKg: Double?, inputWeight: Double?, unit: MassUnit,
-                  reps: Int?, rir: Int?, completed: Boolean) =
-    WorkoutSet(id, index, weightKg ?: 0.0, reps ?: 0, rir, null, completed, 0, 0.0, 0.0, 0.0,
-        LoadState.EXTERNAL_LOAD, inputWeight, unit)
+fun iosSummarySet(id: String, index: Int, weightKg: Double?, inputWeight: Double?, unit: MassUnit?,
+                  reps: Int?, rir: Int?, completed: Boolean, duration: Int?, distance: Double?, rest: Int?,
+                  assistedKg: Double?, addedKg: Double?, loadState: String?, setType: String?,
+                  dropParent: String?, storedVolumeKg: Double?) =
+    WorkoutSet(id, index, weightKg ?: 0.0, reps ?: 0, rir, rest, completed, duration ?: 0, distance ?: 0.0,
+        assistedKg ?: 0.0, addedKg ?: 0.0, LoadState.fromId(loadState), inputWeight, unit,
+        WorkoutSetType.fromId(setType), dropParent, storedVolumeKg)
 
 fun iosSummaryExercise(id: String, exerciseId: String, order: Int, name: String, bodyPart: String?,
-                       primaryPart: String?, equipment: String?, sets: List<WorkoutSet>): WorkoutSessionExercise {
-    val completed = sets.filter { it.isCompleted }
-    return WorkoutSessionExercise(id, exerciseId, order, name, BodyPart.fromId(bodyPart)?.labelKo.orEmpty(),
-        equipment.orEmpty(), "weight_reps", "중량 · 반복", null, completed.size, sets.size, completed,
-        primarySubPart = primaryPart, totalVolumeKg = completed.sumOf { it.weightKg * it.actualReps })
+                       primaryPart: String?, equipment: String?, recordType: String, laterality: String?,
+                       implementMultiplier: Int, groupId: String?, groupType: String?, sets: List<WorkoutSet>): WorkoutSessionExercise {
+    val completed = sets.filter { it.isCompleted }.map { set ->
+        if (set.comparisonVolumeKg != null) set else set.copy(comparisonVolumeKg = StrengthSetRules.volume(
+            recordType, set.loadState, set.weightKg, set.addedWeightKg, set.actualReps, laterality, implementMultiplier))
+    }
+    return WorkoutSessionExercise(id, exerciseId, order, name, BodyPart.fromId(bodyPart)?.labelKo ?: bodyPart.orEmpty(),
+        EquipmentType.fromId(equipment)?.labelKo ?: equipment.orEmpty(), recordType, StrengthRecordType.fromId(recordType).label,
+        null, completed.size, sets.size, completed,
+        primarySubPart = primaryPart, totalVolumeKg = completed.sumOf { it.comparisonVolumeKg ?: 0.0 },
+        supersetGroupId = groupId, groupType = WorkoutExerciseGroupType.fromId(groupType))
 }
 
 @Composable
@@ -59,17 +70,17 @@ private fun SummaryExerciseImage(exercise: WorkoutSessionExercise) {
     }
 }
 
-fun iosCompletedSnapshot(id: String, routineId: String, title: String, startedAt: String, completedAt: String,
+fun iosCompletedSnapshot(id: String, routineId: String?, title: String, startedAt: String, completedAt: String,
                          durationSeconds: Int, exercises: List<WorkoutSessionExercise>, recent: List<WorkoutVolumePoint>,
-                         previous: WorkoutRoutineComparison?): WorkoutSessionSnapshot {
+                         previous: WorkoutRoutineComparison?, conditionNote: String): WorkoutSessionSnapshot {
     val totals = workoutRoutineTotals(exercises)
-    return WorkoutSessionSnapshot(id, title, "completed", startedAt, durationSeconds, totals.volumeKg,
-        exercises.sumOf { it.completedSetCount }, exercises, recent, routineId, previous, completedAt, totals)
+    return WorkoutSessionSnapshot(id, title, "completed", startedAt, durationSeconds, exercises.sumOf { it.totalVolumeKg },
+        exercises.sumOf { it.completedSetCount }, exercises, recent, routineId, previous, completedAt, totals, conditionNote)
 }
 
 fun iosPreviousRoutine(date: String, recordId: String, exercises: List<WorkoutSessionExercise>): WorkoutRoutineComparison {
     val totals = workoutRoutineTotals(exercises)
-    return WorkoutRoutineComparison(date, totals.volumeKg, exercises.sumOf { it.completedSetCount }, totals, recordId)
+    return WorkoutRoutineComparison(date, exercises.sumOf { it.totalVolumeKg }, exercises.sumOf { it.completedSetCount }, totals, recordId)
 }
 
 fun makeWorkoutSummaryViewController(
@@ -84,6 +95,8 @@ fun makeWorkoutSummaryViewController(
                 verticalArrangement = Arrangement.spacedBy(FitnessSpacing.gap)) {
                 CompletedWorkoutSummary(session, IosDisplaySettings.unit, onExercise, onRecords,
                     onSaveAsRoutine = { name, _ -> onSaveRoutine(name) },
+                    conditionNote = { WorkoutNoteField("${session.recordId}:condition", "당일 컨디션", session.conditionNote,
+                        "", "", true, onSave = { _, result -> result(false) }, tag = "workout-condition-note") },
                     exerciseImage = { SummaryExerciseImage(it) })
             }
         }

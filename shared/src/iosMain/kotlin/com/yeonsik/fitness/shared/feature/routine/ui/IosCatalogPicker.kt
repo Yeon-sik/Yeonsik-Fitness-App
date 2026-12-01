@@ -16,7 +16,8 @@ import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 import platform.UIKit.UIViewController
 
 fun makeCatalogPickerViewController(
-    catalog: List<CatalogChoice>, onSaved: () -> Unit, onSave: (List<String>, IosRoutineRenameReply) -> Unit
+    catalog: List<CatalogChoice>, singleSelection: Boolean, onSaved: () -> Unit,
+    onSave: (List<String>, IosRoutineRenameReply) -> Unit
 ): UIViewController = ComposeUIViewController {
     IosFitnessTheme {
         var draft by remember { mutableStateOf("") }
@@ -41,7 +42,9 @@ fun makeCatalogPickerViewController(
                             Text(item.name, Modifier.weight(1f))
                             CatalogSelectionButton(item.displayName, if (available) "선택" else "선택됨",
                                 enabled = available && !saving, selected = !available,
-                                modifier = Modifier.testTag("catalog-select-${item.id}")) { pending = pending + item }
+                                modifier = Modifier.testTag("catalog-select-${item.id}")) {
+                                pending = if (singleSelection) listOf(item) else pending + item
+                            }
                         }
                     }
                 }

@@ -59,7 +59,8 @@ import com.yeonsik.fitness.shared.feature.workout.ui.WorkoutSetTableHeader
 import com.yeonsik.fitness.shared.feature.workout.ui.WorkoutSetTableRow
 import com.yeonsik.fitness.shared.feature.workout.ui.WorkoutSetRemoveButton
 import com.yeonsik.fitness.shared.feature.workout.ui.OrdinarySetOptions
-import com.yeonsik.fitness.shared.feature.workout.ui.OrdinarySetFields
+import com.yeonsik.fitness.shared.feature.workout.ui.StrengthSetFields
+import com.yeonsik.fitness.shared.feature.workout.ui.workoutSetInputColumns
 import com.yeonsik.fitness.shared.feature.workout.ui.WorkoutSetValueField
 import com.yeonsik.fitnessapp.data.MassFormatter
 import com.yeonsik.fitnessapp.data.FitnessRecordContract
@@ -405,9 +406,11 @@ private fun WorkoutSetRecordCard(
     actions: WorkoutDetailActions,
     drafts: SaveableStateHolder
 ) {
-    val restSeconds = detail.exerciseRestSeconds ?: 90
-    val allowedLoadStates = detail.allowedLoadStates[detail.activeExercise.id].orEmpty()
+    val restSeconds = detail.exerciseRestSeconds ?: WorkoutStructureEdits.DEFAULT_REST_SECONDS
     val recordType = FitnessRecordContract.normalizeRecordType(detail.activeExercise.recordType)
+    val allowedLoadStates = detail.allowedLoadStates[detail.activeExercise.id].orEmpty().ifEmpty {
+        StrengthRecordType.fromId(recordType).manualLoadChoices
+    }
     val hasLoadState = allowedLoadStates.isNotEmpty() || detail.sets.any { it.loadState != null }
     val columns = remember(recordType, hasLoadState) { workoutSetInputColumns(recordType, hasLoadState) }
     val orderedSets = remember(detail.sets) { detail.sets.sortedBy { it.setIndex } }
@@ -432,27 +435,11 @@ private fun WorkoutSetRecordCard(
     val currentSetId = selectedSetId?.takeIf { id -> orderedSets.any { it.id == id } }
         ?: orderedSets.firstOrNull { !it.isCompleted }?.id ?: orderedSets.lastOrNull()?.id
     val latestCurrentSetId by rememberUpdatedState(currentSetId)
-    var restDraft by rememberSaveable(ownerId, detail.recordId, detail.activeExercise.id, restSeconds) {
-        mutableStateOf(restSeconds.toString())
-    }
-    var applyingRest by remember { mutableStateOf(false) }
     var addingSet by remember { mutableStateOf(false) }
     var addingDropRoot by remember { mutableStateOf<String?>(null) }
     var showExerciseGroupPicker by rememberSaveable(detail.recordId, detail.activeExercise.id) { mutableStateOf(false) }
     var showInputHelp by rememberSaveable(ownerId, detail.recordId, detail.activeExercise.id) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val applyRest: () -> Unit = {
-        val seconds = restDraft.toIntOrNull()?.takeIf { it >= 0 }
-        if (seconds == null) actions.toast("휴식 시간을 0 이상의 초로 입력하세요.")
-        else if (!applyingRest) {
-            applyingRest = true
-            actions.updateExerciseRestSeconds(detail.recordId, detail.activeExercise.id, seconds) { ok ->
-                applyingRest = false
-                if (ok) { focus.clearFocus(); actions.refresh() }
-                else actions.toast("운동 휴식 시간을 저장하지 못했습니다.")
-            }
-        }
-    }
     FitnessCard(Modifier.fillMaxWidth().testTag("workout-set-record-box")) {
         Column(Modifier.padding(FitnessSpacing.small),
             verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
@@ -480,22 +467,11 @@ private fun WorkoutSetRecordCard(
                     }
                 }
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(FitnessSpacing.small, Alignment.End)) {
-                Text("휴식", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.width(64.dp)) {
-                    WorkoutSetValueField(
-                        value = restDraft, onValueChange = { restDraft = it }, label = "운동 휴식 시간",
-                        suffix = "초",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { applyRest() }),
-                        enabled = !applyingRest,
-                        modifier = Modifier.testTag("exercise-rest-seconds")
-                    )
+            WorkoutExerciseRestField("$ownerId:${detail.recordId}:${detail.activeExercise.id}", restSeconds, actions::toast) { seconds, result ->
+                actions.updateExerciseRestSeconds(detail.recordId, detail.activeExercise.id, seconds) { ok ->
+                    result(ok)
+                    if (ok) actions.refresh()
                 }
-                TextButton(onClick = applyRest, enabled = !applyingRest,
-                    contentPadding = PaddingValues(horizontal = 4.dp)) { Text("적용") }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -580,7 +556,13 @@ private fun WorkoutSetRecordCard(
             }
         }
     }
-    if (showExerciseGroupPicker) WorkoutExerciseGroupDialog(detail, actions) { showExerciseGroupPicker = false }
+    if (showExerciseGroupPicker) WorkoutExerciseGroupDialog(detail.recordId, detail.activeExercise, detail.exercises,
+        onLink = { partner, type, result ->
+            actions.linkExerciseGroup(detail.recordId, detail.activeExercise.id, partner, type) { ok ->
+                result(ok)
+                if (ok) actions.refresh()
+            }
+        }, onDismiss = { showExerciseGroupPicker = false })
     if (showInputHelp) WorkoutInputHelpDialog(recordType, detail.inputBasis,
         detail.sets.map { it.inputLoadUnit ?: unit }.ifEmpty { listOf(unit) }.distinct().singleOrNull()) {
         showInputHelp = false
@@ -912,8 +894,6 @@ private fun WorkoutSetEditor(
     var weight by rememberSaveable(set.id, storedUnit) { mutableStateOf(initialSuggestion?.load ?: initialLoad) }
     var reps by rememberSaveable(set.id) { mutableStateOf(initialSuggestion?.reps ?: set.actualReps.takeIf { it > 0 }?.toString().orEmpty()) }
     var duration by rememberSaveable(set.id) { mutableStateOf(initialSuggestion?.duration ?: set.durationSeconds.takeIf { it > 0 }?.toString().orEmpty()) }
-    var assisted by rememberSaveable(set.id, inputUnit) { mutableStateOf(initialSuggestion?.load ?: initialLoad) }
-    var added by rememberSaveable(set.id, inputUnit) { mutableStateOf(initialSuggestion?.load ?: initialLoad) }
     var rir by rememberSaveable(set.id) { mutableStateOf(initialSuggestion?.rir ?: set.rir?.toString().orEmpty()) }
     var loadState by rememberSaveable(set.id) { mutableStateOf(initialSuggestion?.loadState ?: set.loadState) }
     var completed by rememberSaveable(set.id) { mutableStateOf(set.isCompleted) }
@@ -926,80 +906,38 @@ private fun WorkoutSetEditor(
     var deleting by remember(set.id) { mutableStateOf(false) }
     val canDelete = canRemoveWorkoutSet(detail.sets, set) && !saving && !deleting
     val focus = LocalFocusManager.current
-    val decimalOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next)
-    val numberOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
     val nextAction = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) })
-    val showMassInput = recordType != FitnessRecordContract.REPS_ONLY &&
-        recordType != FitnessRecordContract.TIME &&
-        loadState != com.yeonsik.fitness.shared.feature.exercise.model.LoadState.BODYWEIGHT
-    val mainFieldLabel = when (recordType) {
-        FitnessRecordContract.REPS_ONLY -> "횟수"
-        FitnessRecordContract.TIME -> "시간(초)"
-        FitnessRecordContract.ASSISTED_WEIGHT_REPS -> "보조(${inputUnit.symbol()})"
-        FitnessRecordContract.BODYWEIGHT_ADDED_WEIGHT_REPS ->
-            if (showMassInput) "추가(${inputUnit.symbol()})" else "체중"
-        else -> "중량(${inputUnit.symbol()})"
-    }
-    val secondFieldLabel = columns.secondLabel.orEmpty()
-    val isOrdinary = recordType == FitnessRecordContract.WEIGHT_REPS && (loadState == null || loadState == LoadState.EXTERNAL_LOAD)
+    val type = StrengthRecordType.fromId(recordType)
     val saveCurrentSet: (Boolean) -> Unit = save@ { nextCompleted ->
         if (saving) return@save
-        val ordinary = if (isOrdinary) {
-            OrdinarySetRules.read(weight, reps, rir, inputUnit, initialLoad.takeIf { storedUnit == inputUnit }.orEmpty(),
-                set.inputLoadValue.takeIf { set.inputLoadUnit == inputUnit }, set.weightKg)
-                ?: run {
-                    saveFailed = true
-                    actions.toast("중량은 0 이상의 숫자, 횟수와 RIR은 0 이상의 정수로 입력하세요.")
-                    return@save
-                }
-        } else null
+        val originalKg = when (set.loadState) {
+            LoadState.ASSISTED, LoadState.BAND_ASSISTED -> set.assistedWeightKg
+            LoadState.ADDED_WEIGHT -> set.addedWeightKg
+            else -> when (type) {
+                StrengthRecordType.ASSISTED -> set.assistedWeightKg
+                StrengthRecordType.ADDED -> set.addedWeightKg
+                else -> set.weightKg
+            }
+        }
+        val sameLoad = storedUnit == inputUnit && set.loadState == loadState
+        val parsed = StrengthSetRules.read(type, loadState, weight, reps, duration, rir, inputUnit,
+            initialLoad.takeIf { sameLoad }.orEmpty(), set.inputLoadValue.takeIf { set.inputLoadUnit == inputUnit },
+            originalKg, nextCompleted)
+        if (parsed == null) {
+            saveFailed = true
+            actions.toast("중량은 0 이상의 숫자, 횟수·시간·RIR은 0 이상의 정수로 입력하세요.")
+            return@save
+        }
+        val input = parsed.copy(
+            reps = if (type.timed) set.actualReps.takeIf { it > 0 } else parsed.reps,
+            durationSeconds = if (type.timed) parsed.durationSeconds else set.durationSeconds.takeIf { it > 0 },
+            rir = if (type.timed) set.rir else parsed.rir,
+            distanceMeters = set.distanceMeters.takeIf { it > 0.0 },
+            restSeconds = set.restSeconds
+        )
         saving = true
         saveFailed = false
         val revisionToSave = draftRevision
-        val enteredWeight = if (ordinary != null) ordinary.inputLoad else
-            weight.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
-        val enteredAssisted = assisted.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
-        val enteredAdded = added.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
-        val selectedState = loadState
-        val enteredLoad = when {
-            selectedState == LoadState.ADDED_WEIGHT ||
-                (recordType == FitnessRecordContract.BODYWEIGHT_ADDED_WEIGHT_REPS && selectedState == null) -> enteredAdded
-            selectedState == LoadState.ASSISTED || selectedState == LoadState.BAND_ASSISTED ||
-                recordType == FitnessRecordContract.ASSISTED_WEIGHT_REPS -> enteredAssisted
-            selectedState == LoadState.EXTERNAL_LOAD || selectedState == LoadState.BAND_RESISTED ||
-                recordType == FitnessRecordContract.WEIGHT_REPS ||
-                recordType == FitnessRecordContract.WEIGHT_TIME -> enteredWeight
-            else -> null
-        }
-        val canonicalWeight = when {
-            ordinary != null -> ordinary.weightKg
-            selectedState == LoadState.EXTERNAL_LOAD || selectedState == LoadState.BAND_RESISTED ||
-                recordType == FitnessRecordContract.WEIGHT_REPS ||
-                recordType == FitnessRecordContract.WEIGHT_TIME -> enteredWeight?.let { MassUnit.toKg(it, inputUnit) }
-            else -> null
-        }
-        val canonicalAssisted = when {
-            selectedState == LoadState.ASSISTED || selectedState == LoadState.BAND_ASSISTED ||
-                recordType == FitnessRecordContract.ASSISTED_WEIGHT_REPS -> enteredAssisted?.let { MassUnit.toKg(it, inputUnit) }
-            else -> null
-        }
-        val canonicalAdded = when {
-            selectedState == LoadState.ADDED_WEIGHT ||
-                recordType == FitnessRecordContract.BODYWEIGHT_ADDED_WEIGHT_REPS -> enteredAdded?.let { MassUnit.toKg(it, inputUnit) }
-            else -> null
-        }
-        val input = WorkoutSetInput(
-            canonicalWeight,
-            if (ordinary != null) ordinary.reps else if (recordType == FitnessRecordContract.TIME || recordType == FitnessRecordContract.WEIGHT_TIME) set.actualReps.takeIf { it > 0 } else reps.toIntOrNull(),
-            if (recordType == FitnessRecordContract.TIME || recordType == FitnessRecordContract.WEIGHT_TIME) duration.toIntOrNull() else set.durationSeconds.takeIf { it > 0 },
-            set.distanceMeters.takeIf { it > 0.0 },
-            canonicalAssisted,
-            canonicalAdded,
-            if (ordinary != null) ordinary.rir else if (FitnessRecordContract.supportsRir(recordType)) rir.toIntOrNull() else set.rir,
-            set.restSeconds, nextCompleted, loadState,
-            enteredLoad,
-            enteredLoad?.let { inputUnit }
-        )
         actions.updateSet(recordId, set.id, input) { ok ->
             saving = false
             if (ok) {
@@ -1021,9 +959,6 @@ private fun WorkoutSetEditor(
         }
     }
     val doneAction = KeyboardActions(onDone = { saveCurrentSet(completed); focus.clearFocus() })
-    val mainOptions = if (columns.secondLabel == null && !columns.hasRir)
-        numberOptions.copy(imeAction = ImeAction.Done) else numberOptions
-
     val previousDraft = previousSet?.let {
         workoutSetDraftValues(it, recordType, inputUnit, allowedLoadStates, loadState)
     }
@@ -1032,8 +967,6 @@ private fun WorkoutSetEditor(
     }
     val fillDraft: (WorkoutSetDraftValues) -> Unit = { values ->
         weight = values.load
-        assisted = values.load
-        added = values.load
         reps = values.reps
         duration = values.duration
         rir = values.rir
@@ -1064,9 +997,9 @@ private fun WorkoutSetEditor(
         WorkoutSetTableRow(
             columns = columns,
             modifier = Modifier.testTag("workout-set-${set.id}"),
-            ordinary = if (isOrdinary) OrdinarySetFields(weight, reps, rir, inputUnit,
-                { weight = it; draftRevision++ }, { reps = it; draftRevision++ }, { rir = it; draftRevision++ },
-                nextAction, doneAction) else null,
+            fields = StrengthSetFields(type, loadState, inputUnit, weight, reps, duration, rir,
+                { weight = it; draftRevision++ }, { reps = it; draftRevision++ },
+                { duration = it; draftRevision++ }, { rir = it; draftRevision++ }, nextAction, doneAction),
             setContent = {
                 Box(Modifier.fillMaxWidth()) {
                     TextButton(
@@ -1079,23 +1012,15 @@ private fun WorkoutSetEditor(
                         WorkoutSetMenuIndicator()
                     }
                     DropdownMenu(expanded = showSetMenu, onDismissRequest = { showSetMenu = false }) {
-                        if (set.id == group.root.id) WorkoutSetType.entries.forEach { type ->
-                            DropdownMenuItem(text = {
-                                Column {
-                                    Text(if (type == WorkoutSetType.NORMAL) type.label else "${type.marker} · ${type.label}")
-                                    if (type == WorkoutSetType.NORMAL && group.isDropGroup)
-                                        Text("하위 세트도 각각 일반 세트로 유지", style = MaterialTheme.typography.bodySmall)
-                                    if (type == WorkoutSetType.NORMAL && detail.activeExercise.supersetGroupId != null)
-                                        Text("운동 연결은 연결 설정에서 해제", style = MaterialTheme.typography.bodySmall)
-                                }
-                            },
-                                enabled = !saving, onClick = {
-                                    showSetMenu = false
-                                    focus.clearFocus()
-                                    actions.updateSetType(recordId, set.id, type) { ok ->
-                                        if (ok) actions.refresh() else actions.toast("세트 유형을 바꾸지 못했습니다.")
-                                    }
-                                }, leadingIcon = { RadioButton(selected = (if (group.isDropGroup) WorkoutSetType.DROP else set.setType) == type, onClick = null) })
+                        if (set.id == group.root.id) WorkoutSetTypeChoices(
+                            if (group.isDropGroup) WorkoutSetType.DROP else set.setType,
+                            detail.activeExercise.supersetGroupId != null, !saving
+                        ) { type ->
+                            showSetMenu = false
+                            focus.clearFocus()
+                            actions.updateSetType(recordId, set.id, type) { ok ->
+                                if (ok) actions.refresh() else actions.toast("세트 유형을 바꾸지 못했습니다.")
+                            }
                         }
                         if (set.id == group.root.id) DropdownMenuItem(text = { Text("슈퍼·컴파운드 연결 설정") }, enabled = !saving,
                             onClick = { showSetMenu = false; onExerciseGroup() })
@@ -1105,13 +1030,15 @@ private fun WorkoutSetEditor(
                             enabled = !saving,
                             onClick = { showSetMenu = false; saveCurrentSet(completed) }
                         )
-                        if (isOrdinary) {
-                            OrdinarySetOptions(inputUnit, draftRevision != savedRevision, onCancel = {
+                        if (type.hasMassColumn || draftRevision != savedRevision) {
+                            OrdinarySetOptions(inputUnit, draftRevision != savedRevision, showUnits = type.hasMassColumn, onCancel = {
                                 showSetMenu = false
                                 selectedUnit = null
                                 weight = initialLoad
                                 reps = set.actualReps.takeIf { it > 0 }?.toString().orEmpty()
                                 rir = set.rir?.toString().orEmpty()
+                                duration = set.durationSeconds.takeIf { it > 0 }?.toString().orEmpty()
+                                loadState = set.loadState
                                 draftRevision = savedRevision
                                 saveFailed = false
                                 focus.clearFocus()
@@ -1128,38 +1055,6 @@ private fun WorkoutSetEditor(
                     }
                 }
             },
-            mainContent = {
-                when (recordType) {
-                    FitnessRecordContract.REPS_ONLY ->
-                        WorkoutSetValueField(reps, { reps = it; draftRevision++ }, mainFieldLabel, mainOptions,
-                            if (mainOptions.imeAction == ImeAction.Done) doneAction else nextAction)
-                    FitnessRecordContract.TIME ->
-                        WorkoutSetValueField(duration, { duration = it; draftRevision++ }, mainFieldLabel, mainOptions,
-                            if (mainOptions.imeAction == ImeAction.Done) doneAction else nextAction)
-                    FitnessRecordContract.ASSISTED_WEIGHT_REPS ->
-                        WorkoutSetValueField(assisted, { assisted = it; draftRevision++ }, mainFieldLabel, decimalOptions, nextAction,
-                            suffix = inputUnit.symbol())
-                    FitnessRecordContract.BODYWEIGHT_ADDED_WEIGHT_REPS -> if (showMassInput) {
-                        WorkoutSetValueField(added, { added = it; draftRevision++ }, mainFieldLabel, decimalOptions, nextAction,
-                            suffix = inputUnit.symbol())
-                    } else WorkoutSetStaticValue("체중")
-                    else -> if (showMassInput) {
-                        WorkoutSetValueField(weight, { weight = it; draftRevision++ }, mainFieldLabel, decimalOptions, nextAction,
-                            suffix = inputUnit.symbol())
-                    } else WorkoutSetStaticValue("체중")
-                }
-            },
-            secondContent = {
-                val options = if (columns.hasRir) numberOptions else numberOptions.copy(imeAction = ImeAction.Done)
-                val keyboardActions = if (columns.hasRir) nextAction else doneAction
-                if (recordType == FitnessRecordContract.WEIGHT_TIME) {
-                    WorkoutSetValueField(duration, { duration = it; draftRevision++ }, secondFieldLabel, options, keyboardActions)
-                } else {
-                    WorkoutSetValueField(reps, { reps = it; draftRevision++ }, secondFieldLabel, options, keyboardActions)
-                }
-            },
-            rirContent = { WorkoutSetValueField(rir, { rir = it; draftRevision++ }, "RIR",
-                numberOptions.copy(imeAction = ImeAction.Done), doneAction) },
             completedContent = {
                 WorkoutSetCompletionToggle(
                     checked = completed && draftRevision == savedRevision,
@@ -1194,13 +1089,13 @@ private fun WorkoutSetEditor(
                             .semantics { contentDescription = "$setDescription 부하 방식" },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text(loadState?.let(::loadStateLabelKo) ?: "미지정",
+                        Text(loadState?.displayNameKo ?: "미지정",
                             style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     }
                     DropdownMenu(expanded = showLoadMenu, onDismissRequest = { showLoadMenu = false }) {
                         allowedLoadStates.forEach { state ->
                             DropdownMenuItem(
-                                text = { Text(loadStateLabelKo(state)) },
+                                text = { Text(state.displayNameKo) },
                                 onClick = {
                                     if (loadState != state) { loadState = state; draftRevision++ }
                                     showLoadMenu = false
@@ -1217,12 +1112,12 @@ private fun WorkoutSetEditor(
                 TextButton(onClick = { onSelect(); showLoadMenu = true }, enabled = !saving,
                     modifier = Modifier.testTag("workout-set-load-state-${set.id}")
                         .semantics { contentDescription = "$setDescription 부하 방식" }) {
-                    Text("부하 · ${loadState?.let(::loadStateLabelKo) ?: "미지정"}",
+                    Text("부하 · ${loadState?.displayNameKo ?: "미지정"}",
                         style = MaterialTheme.typography.labelSmall)
                 }
                 DropdownMenu(expanded = showLoadMenu, onDismissRequest = { showLoadMenu = false }) {
                     allowedLoadStates.forEach { state ->
-                        DropdownMenuItem(text = { Text(loadStateLabelKo(state)) }, onClick = {
+                        DropdownMenuItem(text = { Text(state.displayNameKo) }, onClick = {
                             if (loadState != state) { loadState = state; draftRevision++ }
                             showLoadMenu = false
                         }, leadingIcon = { RadioButton(selected = loadState == state, onClick = null) })
@@ -1273,23 +1168,6 @@ private fun WorkoutSetEditor(
     }
 }
 
-private fun workoutSetInputColumns(recordType: String, hasLoadState: Boolean) = WorkoutSetInputColumns(
-    mainLabel = when (recordType) {
-        FitnessRecordContract.REPS_ONLY -> "횟수"
-        FitnessRecordContract.TIME -> "시간(초)"
-        FitnessRecordContract.ASSISTED_WEIGHT_REPS -> "보조 중량"
-        FitnessRecordContract.BODYWEIGHT_ADDED_WEIGHT_REPS -> "추가 중량"
-        else -> "중량"
-    },
-    secondLabel = when (recordType) {
-        FitnessRecordContract.REPS_ONLY, FitnessRecordContract.TIME -> null
-        FitnessRecordContract.WEIGHT_TIME -> "시간(초)"
-        else -> "횟수"
-    },
-    hasRir = FitnessRecordContract.supportsRir(recordType),
-    hasLoadState = hasLoadState
-)
-
 @Composable
 private fun WorkoutSetMenuIndicator() {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1298,24 +1176,6 @@ private fun WorkoutSetMenuIndicator() {
         drawLine(color, Offset(0f, size.height * 0.3f), middle, strokeWidth = 1.5.dp.toPx())
         drawLine(color, middle, Offset(size.width, size.height * 0.3f), strokeWidth = 1.5.dp.toPx())
     }
-}
-
-@Composable
-private fun WorkoutSetStaticValue(value: String) {
-    Box(Modifier.fillMaxWidth().heightIn(min = FitnessSpacing.touch)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, FitnessShape.input)
-        .padding(horizontal = 4.dp, vertical = AppSpacing.small), contentAlignment = Alignment.Center) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-    }
-}
-
-private fun loadStateLabelKo(state: LoadState): String = when (state) {
-    LoadState.BODYWEIGHT -> "체중"
-    LoadState.EXTERNAL_LOAD -> "외부 중량"
-    LoadState.ADDED_WEIGHT -> "추가 중량"
-    LoadState.ASSISTED -> "보조"
-    LoadState.BAND_ASSISTED -> "밴드 보조"
-    LoadState.BAND_RESISTED -> "밴드 저항"
 }
 
 @Composable

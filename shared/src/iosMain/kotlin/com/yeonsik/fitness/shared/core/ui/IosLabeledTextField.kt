@@ -39,7 +39,7 @@ internal fun IosLabeledTextField(
                     adjustsFontForContentSizeCategory = true
                     font = UIFont.preferredFontForTextStyle(UIFontTextStyleBody)
                     addTarget(this, NSSelectorFromString(field::editingChanged.name), UIControlEventEditingChanged)
-                    if (keyboard == UIKeyboardTypeDefault) {
+                    if (keyboard == UIKeyboardTypeDefault || keyboard == UIKeyboardTypeNumbersAndPunctuation) {
                         returnKeyType = UIReturnKeyType.UIReturnKeyDone
                         addTarget(this, NSSelectorFromString(field::finishEditing.name), UIControlEventEditingDidEndOnExit)
                     }

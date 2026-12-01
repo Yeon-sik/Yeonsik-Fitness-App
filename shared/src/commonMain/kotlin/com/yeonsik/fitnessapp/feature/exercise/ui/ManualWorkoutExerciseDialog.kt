@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,14 +27,20 @@ import com.yeonsik.fitness.shared.feature.workout.model.ManualWorkoutExercise
 import com.yeonsik.fitnessapp.core.ui.FitnessOutlinedButton
 import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 import com.yeonsik.fitnessapp.core.ui.FitnessTextField
-import com.yeonsik.fitnessapp.data.FitnessRecordContract
+import com.yeonsik.fitness.shared.feature.workout.model.StrengthRecordType
 
 /** Local input draft only. The route delegates the confirmed command to the picker ViewModel. */
 @Composable
-internal fun ManualWorkoutExerciseDialog(
+fun ManualWorkoutExerciseDialog(
     initialName: String,
     onDismiss: () -> Unit,
-    onConfirm: (ManualWorkoutExercise) -> Unit
+    onConfirm: (ManualWorkoutExercise) -> Unit,
+    saving: Boolean = false,
+    error: String? = null,
+    nameInput: @Composable (String, (String) -> Unit) -> Unit = { value, change ->
+        FitnessTextField(value, change, label = { Text("운동명") },
+            modifier = Modifier.fillMaxWidth().testTag("manual-exercise-name"))
+    }
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var partId by rememberSaveable { mutableStateOf("") }
@@ -42,39 +49,38 @@ internal fun ManualWorkoutExerciseDialog(
     val part = BodyPart.fromId(partId)
     val equipment = EquipmentType.fromId(equipmentId)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("운동 직접 추가") },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
                 Text("수동 운동으로 기록합니다. 완료 후 정식 운동에 연결할 수 있습니다.")
-                FitnessTextField(name, { name = it }, label = { Text("운동명") },
-                    modifier = Modifier.fillMaxWidth().testTag("manual-exercise-name"))
-                ManualExerciseChoice("부위", partId,
-                    BodyPart.values().map { it.id() to it.labelKo() }) { partId = it }
-                ManualExerciseChoice("장비", equipmentId,
-                    EquipmentType.values().map { it.id() to it.labelKo() }) { equipmentId = it }
-                ManualExerciseChoice("기록 방식", recordType, ManualWorkoutExercise.RECORD_TYPES.map {
-                    it to FitnessRecordContract.displayRecordTypeKo(it)
-                }) { recordType = it }
+                nameInput(name) { if (!saving) name = it }
+                ManualExerciseChoice("부위", partId, !saving,
+                    BodyPart.entries.map { it.id to it.labelKo }) { partId = it }
+                ManualExerciseChoice("장비", equipmentId, !saving,
+                    EquipmentType.entries.map { it.id to it.labelKo }) { equipmentId = it }
+                ManualExerciseChoice("기록 방식", recordType, !saving,
+                    StrengthRecordType.entries.map { it.id to it.label }) { recordType = it }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(ManualWorkoutExercise(name, part!!, equipment!!, recordType)) },
-                enabled = name.isNotBlank() && part != null && equipment != null && recordType.isNotBlank()) {
+                enabled = !saving && name.isNotBlank() && part != null && equipment != null && recordType.isNotBlank()) {
                 Text("운동 추가")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } }
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("취소") } }
     )
 }
 
 @Composable
-private fun ManualExerciseChoice(label: String, selected: String,
+private fun ManualExerciseChoice(label: String, selected: String, enabled: Boolean,
                                  choices: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
-        FitnessOutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+        FitnessOutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
             Text("$label: ${choices.firstOrNull { it.first == selected }?.second ?: "선택"}")
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {

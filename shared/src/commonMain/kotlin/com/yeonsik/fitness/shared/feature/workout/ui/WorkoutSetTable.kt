@@ -28,14 +28,46 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yeonsik.fitness.shared.core.ui.FitnessComposeTokens
 import com.yeonsik.fitness.shared.feature.workout.model.MassUnit
+import com.yeonsik.fitness.shared.feature.workout.model.StrengthRecordType
+import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
 
 const val WORKOUT_SET_CONTENT_SCALE = 0.9f
 
-class OrdinarySetFields(
-    val weight: String, val reps: String, val rir: String, val unit: MassUnit,
-    val editWeight: (String) -> Unit, val editReps: (String) -> Unit, val editRir: (String) -> Unit,
+class StrengthSetFields(
+    val type: StrengthRecordType, val state: LoadState?, val unit: MassUnit,
+    val weight: String, val reps: String, val duration: String, val rir: String,
+    val editWeight: (String) -> Unit, val editReps: (String) -> Unit, val editDuration: (String) -> Unit, val editRir: (String) -> Unit,
     val next: KeyboardActions, val done: KeyboardActions, val enabled: Boolean = true
-)
+) {
+    val massLabel get() = when (state) {
+        LoadState.ASSISTED, LoadState.BAND_ASSISTED -> "보조"
+        LoadState.ADDED_WEIGHT -> "추가"
+        else -> when (type) {
+            StrengthRecordType.ASSISTED -> "보조"
+            StrengthRecordType.ADDED -> "추가"
+            else -> "중량"
+        }
+    } + "(" + unit.symbol() + ")"
+
+    val fieldLabels get() = buildList {
+        if (type.hasMassColumn && state != LoadState.BODYWEIGHT) add(massLabel)
+        add(if (type.timed) "시간(초)" else "횟수")
+        if (!type.timed) add("RIR")
+    }
+}
+
+fun workoutSetInputColumns(recordType: String, hasLoadState: Boolean): WorkoutSetInputColumns {
+    val type = StrengthRecordType.fromId(recordType)
+    val main = when (type) {
+        StrengthRecordType.REPS_ONLY -> "횟수"
+        StrengthRecordType.TIME -> "시간(초)"
+        StrengthRecordType.ASSISTED -> "보조 중량"
+        StrengthRecordType.ADDED -> "추가 중량"
+        else -> "중량"
+    }
+    val second = if (!type.hasMassColumn) null else if (type.timed) "시간(초)" else "횟수"
+    return WorkoutSetInputColumns(main, second, !type.timed, hasLoadState)
+}
 
 data class WorkoutSetInputColumns(
     val mainLabel: String,
@@ -71,7 +103,7 @@ fun WorkoutSetTableHeader(columns: WorkoutSetInputColumns) {
 fun WorkoutSetTableRow(
     columns: WorkoutSetInputColumns,
     modifier: Modifier = Modifier,
-    ordinary: OrdinarySetFields? = null,
+    fields: StrengthSetFields? = null,
     setContent: @Composable () -> Unit,
     mainContent: @Composable () -> Unit = {},
     secondContent: @Composable () -> Unit = {},
@@ -89,20 +121,29 @@ fun WorkoutSetTableRow(
         Box(Modifier.width(48.dp * columnScale), contentAlignment = Alignment.Center) { setContent() }
         val next = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (ordinary == null) mainContent() else WorkoutSetValueField(
-                ordinary.weight, ordinary.editWeight, "중량(${ordinary.unit.symbol()})",
-                next.copy(keyboardType = KeyboardType.Decimal), ordinary.next, suffix = ordinary.unit.symbol(), enabled = ordinary.enabled)
+            when {
+                fields == null -> mainContent()
+                fields.type == StrengthRecordType.TIME -> WorkoutSetValueField(fields.duration, fields.editDuration,
+                    "시간(초)", next.copy(imeAction = ImeAction.Done), fields.done, enabled = fields.enabled)
+                fields.type == StrengthRecordType.REPS_ONLY -> WorkoutSetValueField(fields.reps, fields.editReps,
+                    "횟수", next, fields.next, enabled = fields.enabled)
+                fields.state == LoadState.BODYWEIGHT -> Text("체중", style = MaterialTheme.typography.bodyMedium)
+                else -> WorkoutSetValueField(fields.weight, fields.editWeight, fields.massLabel,
+                    next.copy(keyboardType = KeyboardType.Decimal), fields.next, suffix = fields.unit.symbol(), enabled = fields.enabled)
+            }
         }
         if (columns.secondLabel != null) {
             Box(Modifier.width(48.dp * columnScale), contentAlignment = Alignment.Center) {
-                if (ordinary == null) secondContent() else WorkoutSetValueField(
-                    ordinary.reps, ordinary.editReps, columns.secondLabel, next, ordinary.next, enabled = ordinary.enabled)
+                if (fields == null) secondContent()
+                else if (fields.type.timed) WorkoutSetValueField(fields.duration, fields.editDuration,
+                    columns.secondLabel, next.copy(imeAction = ImeAction.Done), fields.done, enabled = fields.enabled)
+                else WorkoutSetValueField(fields.reps, fields.editReps, columns.secondLabel, next, fields.next, enabled = fields.enabled)
             }
         }
         if (columns.hasRir) {
             Box(Modifier.width(48.dp * columnScale), contentAlignment = Alignment.Center) {
-                if (ordinary == null) rirContent() else WorkoutSetValueField(
-                    ordinary.rir, ordinary.editRir, "RIR", next.copy(imeAction = ImeAction.Done), ordinary.done, enabled = ordinary.enabled)
+                if (fields == null) rirContent() else WorkoutSetValueField(
+                    fields.rir, fields.editRir, "RIR", next.copy(imeAction = ImeAction.Done), fields.done, enabled = fields.enabled)
             }
         }
         Box(Modifier.width(48.dp * columnScale), contentAlignment = Alignment.Center) { completedContent() }
@@ -164,10 +205,11 @@ fun WorkoutSetCompletionToggle(
 }
 
 @Composable
-fun OrdinarySetOptions(selected: MassUnit, dirty: Boolean, onCancel: () -> Unit, onSelect: (MassUnit) -> Unit) {
+fun OrdinarySetOptions(selected: MassUnit, dirty: Boolean, showUnits: Boolean = true,
+                       onCancel: () -> Unit, onSelect: (MassUnit) -> Unit) {
     DropdownMenuItem(text = { Text("입력 취소") }, onClick = onCancel, enabled = dirty,
         modifier = Modifier.testTag("set-discard-draft"))
-    MassUnit.entries.forEach { unit ->
+    if (showUnits) MassUnit.entries.forEach { unit ->
         DropdownMenuItem(text = { Text(unit.symbol()) }, onClick = { onSelect(unit) }, modifier = Modifier.testTag("set-unit-${unit.id}"),
             leadingIcon = { RadioButton(selected = selected == unit, onClick = null) })
     }
