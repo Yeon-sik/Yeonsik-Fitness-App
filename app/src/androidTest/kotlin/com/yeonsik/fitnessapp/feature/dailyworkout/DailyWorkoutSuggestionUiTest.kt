@@ -1,6 +1,5 @@
 package com.yeonsik.fitnessapp.feature.dailyworkout
 
-import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -14,9 +13,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import com.yeonsik.fitness.shared.feature.dailyworkout.*
 import com.yeonsik.fitness.shared.feature.workout.model.WorkoutSessionSnapshot
+import com.yeonsik.fitnessapp.ui.dismissWindowWithBack
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.junit.Assert.assertEquals
@@ -84,10 +83,8 @@ class DailyWorkoutSuggestionUiTest {
         compose.onNodeWithContentDescription("워치 기록 옵션").performClick()
         compose.onNodeWithText("연결 취소", substring = true).assertExists()
         compose.onNodeWithText("다른 워치 기록 가져오기").assertExists()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("연결 취소", substring = true).fetchSemanticsNodes().isEmpty()
-        }
+        compose.dismissWindowWithBack(compose.onNodeWithText("다른 워치 기록 가져오기"))
+        compose.onNodeWithText("연결 취소", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("워치 기록 옵션").assertExists()
         compose.runOnIdle { showDay.value = true }
         waitFor("운동 1회")

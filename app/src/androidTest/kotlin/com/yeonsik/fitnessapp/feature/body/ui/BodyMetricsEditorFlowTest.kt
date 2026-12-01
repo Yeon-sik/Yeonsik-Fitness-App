@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.espresso.Espresso.pressBack
 import com.yeonsik.fitness.shared.core.account.AccountScope
 import com.yeonsik.fitness.shared.feature.body.application.BodyMetricsApplicationService
 import com.yeonsik.fitness.shared.feature.body.ui.BodyMetricsEditorController
@@ -34,6 +33,7 @@ import com.yeonsik.fitnessapp.core.database.FitnessRoomDatabase
 import com.yeonsik.fitnessapp.core.ui.FitnessComposeTheme
 import com.yeonsik.fitnessapp.data.MassFormatter
 import com.yeonsik.fitnessapp.feature.body.data.BodyMetricsRepository
+import com.yeonsik.fitnessapp.ui.dismissWindowWithBack
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -77,7 +77,7 @@ class BodyMetricsEditorFlowTest {
             compose.onNodeWithTag("weight-date-confirm").assertDoesNotExist()
             compose.onNodeWithTag("weight-input").assertExists()
             compose.onNodeWithTag("weight-date").performClick()
-            pressBack()
+            compose.dismissWindowWithBack(compose.onNodeWithTag("weight-date-confirm"))
             compose.onNodeWithTag("weight-date-confirm").assertDoesNotExist()
             compose.onNodeWithTag("weight-input").assertExists()
             compose.onNodeWithTag("weight-cancel").performClick()
