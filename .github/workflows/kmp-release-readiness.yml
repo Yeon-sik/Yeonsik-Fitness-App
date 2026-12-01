@@ -61,6 +61,28 @@ jobs:
           bash scripts/cloud/setup.sh
           bash scripts/cloud/verify.sh
 
+      - name: Enable KVM for the export fixture
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Export synthetic Android workouts for the iPhone migration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 scripts/cloud/export-workout-import-fixtures.py "$(adb get-serialno)" --install
+
+      - name: Keep the Android workout exports
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-workout-exports
+          path: build/parity/android-*-*.json
+          if-no-files-found: error
+
       - name: Keep Android and shared test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -144,16 +166,12 @@ jobs:
           path: |
             build/parity/android.json
             build/parity/catalog-android.json
-            build/parity/android-workout-transfer-v2.json
-            build/parity/android-workout-backup.json
-            build/parity/android-cardio-transfer-v2.json
-            build/parity/android-cardio-backup.json
           if-no-files-found: error
           overwrite: true
 
   ios-host:
     name: iOS simulator gates
-    needs: android-instrumented
+    needs: android-kmp
     if: ${{ !cancelled() }}
     runs-on: macos-15
     timeout-minutes: 100
@@ -178,14 +196,14 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Fetch this run's synthetic Android exports
-        if: needs.android-instrumented.result == 'success'
+        if: needs.android-kmp.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: ordinary-workout-android
+          name: android-workout-exports
           path: build/android-export
 
       - name: Supply the Android files to XCTest
-        if: needs.android-instrumented.result == 'success'
+        if: needs.android-kmp.result == 'success'
         run: cp build/android-export/android-{workout,cardio}-{backup,transfer-v2}.json iosApp/iosAppTests/Fixtures/
 
       - name: List available simulator devices
