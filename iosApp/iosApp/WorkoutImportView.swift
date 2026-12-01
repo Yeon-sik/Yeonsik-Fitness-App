@@ -17,6 +17,7 @@ struct WorkoutImportView: View {
                 Text("같은 운동은 한 번만 추가합니다. 로컬 백업에 더 자세한 기록이 있으면 빠진 항목을 보완합니다.")
             }
             Button("JSON 파일 선택") { choosing = true }.disabled(reading || store.isWorking)
+                .accessibilityIdentifier("pick-workout-file")
             if reading { ProgressView("운동 기록을 읽는 중") }
             if let batch, let preview {
                 Section("가져올 기록") {
@@ -33,6 +34,7 @@ struct WorkoutImportView: View {
                         }
                     }
                     .disabled(store.isWorking)
+                    .accessibilityIdentifier("confirm-workout-import")
                 }
             }
             if let result {

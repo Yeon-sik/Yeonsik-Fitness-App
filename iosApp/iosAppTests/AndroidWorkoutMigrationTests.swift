@@ -119,6 +119,25 @@ final class AndroidWorkoutMigrationTests: XCTestCase {
         let duplicate = try await reopened.importWorkouts(batch)
         XCTAssertEqual(duplicate.duplicates, 2)
         XCTAssertFalse(duplicate.changed)
+
+        let importedRoutine = try XCTUnwrap(reopened.data?.routines.first { $0.importedID != nil })
+        let imported = try XCTUnwrap(reopened.data?.history.first)
+        try await reopened.startWorkout(routineID: importedRoutine.id)
+        let next = try XCTUnwrap(reopened.data?.inProgress)
+        let bench = next.exercises[0]
+        XCTAssertEqual(bench.sets[0].inputWeight, 100)
+        XCTAssertEqual(bench.sets[0].unit, .lb)
+        XCTAssertEqual(next.exercises[1].sets[0].durationSeconds, 45)
+        XCTAssertEqual(next.exercises[2].sets[0].inputWeight, 35)
+        XCTAssertTrue(next.exercises.allSatisfy { !$0.sets[0].isCompleted })
+        XCTAssertNotEqual(bench.sets[0].id, imported.exercises[0].sets[0].id)
+        try await reopened.saveSet(LoggedSet(id: bench.sets[0].id, unit: .lb, inputWeight: 110,
+            weightKg: 49.8951607, reps: 8, rir: 1, completed: true), workoutID: next.id, exerciseID: bench.id)
+        try await reopened.finishWorkout(id: next.id)
+        let after = try await WorkoutFileRepository(url: directory.appendingPathComponent("workouts.json")).load()
+        XCTAssertEqual(after.history.count, 2)
+        XCTAssertEqual(after.history.first { $0.id == imported.id }?.exercises[0].sets[0].inputWeight, 100)
+        XCTAssertEqual(after.history.first { $0.id == next.id }?.exercises[0].sets[0].inputWeight, 110)
     }
 
     func testStoredActiveWorkoutPreventsImportOverwrite() throws {
@@ -185,6 +204,71 @@ final class AndroidWorkoutMigrationTests: XCTestCase {
 }
 
 extension AndroidWorkoutMigrationTests {
+    @MainActor
+    func testRealRoomOutdoorCardioExportsReopenInSQLite() async throws {
+        let backupBytes = try fixture("android-cardio-backup")
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: backupBytes) as? AndroidRow)
+        let tables = try XCTUnwrap(document["tables"] as? AndroidRow)
+        let rawRecord = try XCTUnwrap(try tables.objects("workout_records").first)
+        let gps = try XCTUnwrap(try tables.objects("cardio_sessions").first)
+        let id = try XCTUnwrap(UUID(uuidString: try rawRecord.required("id")))
+        let sourceDay = try rawRecord.required("date")
+        let startMillis = try XCTUnwrap(gps["started_at_epoch_ms"] as? NSNumber).int64Value
+        let elapsed = try XCTUnwrap(gps["active_duration_ms"] as? NSNumber).int64Value
+        XCTAssertGreaterThanOrEqual(elapsed, 3000)
+
+        let backup = try AndroidWorkoutImport.read(backupBytes)
+        let transfer = try AndroidWorkoutImport.read(fixture("android-cardio-transfer-v2"))
+        for backupFirst in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let repository = WorkoutFileRepository(url: directory.appendingPathComponent("workouts.json"))
+            let store = WorkoutStore(repository: repository, cardio: CardioTracker(databaseDirectory: directory))
+            await store.load()
+            let first = try await store.importWorkouts(backupFirst ? backup : transfer)
+            XCTAssertEqual(first.cardio, 1)
+            XCTAssertEqual(first.workouts, 0)
+            let firstDB = CardioDatabase(directory: directory)
+            let firstRead = try await firstDB.load(imported: [])
+            let saved = try XCTUnwrap(firstRead.history.first)
+            XCTAssertEqual(saved.id, id)
+            XCTAssertEqual(saved.title, "실외 달리기")
+            XCTAssertEqual(saved.activityID, "running")
+            XCTAssertEqual(saved.durationMillis, elapsed)
+            if !backupFirst {
+                XCTAssertNil(saved.recordedMeters)
+                XCTAssertNil(saved.averageBpm)
+                XCTAssertEqual(saved.pointCount, 0)
+            }
+
+            let second = try await store.importWorkouts(backupFirst ? transfer : backup)
+            XCTAssertEqual(second.enrichedCardio, backupFirst ? 0 : 1)
+            let duplicate = try await store.importWorkouts(backup)
+            XCTAssertFalse(duplicate.changed)
+            let reopened = CardioDatabase(directory: directory)
+            let records = try await reopened.load(imported: [])
+            XCTAssertNil(records.active)
+            XCTAssertEqual(records.history.map(\.id), [id])
+            let record = try XCTUnwrap(records.history.first)
+            XCTAssertEqual(record.environmentID, "outdoor")
+            XCTAssertEqual(record.sourceDate, sourceDay)
+            XCTAssertEqual(record.durationMillis, elapsed)
+            XCTAssertEqual(record.averageBpm, 148)
+            XCTAssertEqual(try XCTUnwrap(record.recordedMeters), 17.76, accuracy: 0.1)
+            XCTAssertEqual(record.pointCount, 3)
+            let segments = try await reopened.route(id, count: record.pointCount)
+            XCTAssertEqual(segments.map(\.count), [3])
+            let points = segments.flatMap { $0 }
+            XCTAssertEqual(points.map(\.millis), [startMillis, startMillis + 1500, startMillis + 3000])
+            for (index, point) in points.enumerated() {
+                XCTAssertEqual(point.position.latitude, 37, accuracy: 1e-8)
+                XCTAssertEqual(point.position.longitude, 127 + Double(index) * 0.0001, accuracy: 1e-8)
+            }
+            let journal = try await repository.load()
+            XCTAssertEqual(journal.importedCardio?.map(\.id), [id])
+        }
+    }
+
     func testGpsFixesAndPausePersistInSeparateRouteSegments() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -231,6 +315,11 @@ extension AndroidWorkoutMigrationTests {
     @MainActor
     func testDailyWorkoutUsesRecordedDayDurationAndUnknownClockTimes() throws {
         let recordedDay = "2026-06-01"
+        let lateUTC = try AndroidWorkoutImport.workout(["sourceRecordId": "past-active", "status": "in_progress",
+            "startedAt": "2026-06-01T22:00Z", "endedAt": "2026-06-01T23:00Z",
+            "exercises": [AndroidRow]()], sourceApp: "fitness", version: 2)
+        XCTAssertEqual(lateUTC.importSource?.day, "2026-06-02")
+        XCTAssertEqual(lateUTC.plannedEnd, try AndroidWorkoutImport.instant("2026-06-01T23:00:00Z"))
         let dateOnly = try AndroidWorkoutImport.workout(["sourceRecordId": "date-only", "date": recordedDay,
             "durationSeconds": 300, "exercises": [AndroidRow]()], sourceApp: "fitness", version: 2)
         let timed = try AndroidWorkoutImport.workout(["sourceRecordId": "timed", "date": recordedDay,
@@ -294,6 +383,7 @@ extension AndroidWorkoutMigrationTests {
                 "workout_type": "cardio", "source_app": "fitness", "scope": "fitness",
                 "created_at": "2026-06-01T09:00:00Z", "metadata": "{}"]
             if id == completedID {
+                result["date"] = "2026-05-31"
                 result["duration_seconds"] = 1000
                 result["average_heart_rate"] = 147
                 result["metadata"] = #"{"status":"completed","ended_at":"2026-06-01T09:20:00Z"}"#
@@ -348,6 +438,7 @@ extension AndroidWorkoutMigrationTests {
         XCTAssertNil(thin.averageBpm)
         XCTAssertNil(thin.recordedMeters)
         XCTAssertEqual(thin.knownStartTime, false)
+        XCTAssertEqual(thin.sourceDate, "2026-06-01")
 
         var blocked = local
         blocked.inProgress = LoggedWorkout(id: UUID(), routineID: nil, title: "기존 근력", startedAt: start, exercises: [])
@@ -363,6 +454,7 @@ extension AndroidWorkoutMigrationTests {
         let detailed = try XCTUnwrap(relaunched.records.history.first)
         XCTAssertEqual(detailed.id, thin.id)
         XCTAssertEqual(detailed.startedAt, start)
+        XCTAssertEqual(detailed.sourceDate, "2026-05-31")
         XCTAssertEqual(detailed.durationMillis, 1000000)
         XCTAssertEqual(detailed.averageBpm, 147)
         XCTAssertEqual(detailed.recordedMeters, 16)

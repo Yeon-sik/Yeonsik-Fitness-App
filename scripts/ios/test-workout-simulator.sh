@@ -52,8 +52,9 @@ catalog_case='YeonsikIosProofUITests/WorkoutFlowTests/testCatalogAppendPreserves
 typed_case='YeonsikIosProofUITests/WorkoutFlowTests/testTimedAndAssistedSetsSurviveRelaunch'
 structure_case='YeonsikIosProofUITests/WorkoutFlowTests/testDropGroupsNotesAndRestSurviveRelaunch'
 cardio_case='YeonsikIosProofUITests/CardioRecordingTests'
+import_case='YeonsikIosProofUITests/WorkoutFlowTests/testImportAndroidBackupThroughFilesAndReopenHistory'
 run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" "-skip-testing:$typed_case" \
-    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" test
+    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" "-skip-testing:$import_case" test
 
 records_path() {
     local container
@@ -153,6 +154,14 @@ run_tests advanced "-only-testing:$typed_case" "-only-testing:$structure_case" "
 xcrun simctl bootstatus "$simulator" -b
 python3 scripts/ios/check-structured-workout.py "$(records_path FitnessWorkout/workouts.json)"
 python3 scripts/ios/verify-cardio-recordings.py "$(records_path FitnessCardio/cardio.sqlite)"
+
+# Offer the actual Android backup in Files → On My iPhone → Yeonsik Fitness.
+# Workouts stay private in Application Support. Only the synthetic exchange file goes in Documents.
+documents="$(xcrun simctl get_app_container "$simulator" "$bundle_id" data)/Documents"
+mkdir -p "$documents"
+cp iosApp/iosAppTests/Fixtures/android-workout-backup.json "$documents/AndroidWorkoutFixture.json"
+run_tests import "-only-testing:$import_case" test-without-building
+
 if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
     xcrun simctl shutdown "$simulator"
 fi

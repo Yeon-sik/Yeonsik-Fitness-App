@@ -1,4 +1,4 @@
-"""Run the isolated production-export fixture and collect both documents losslessly from an emulator."""
+"""Run the isolated production exports and collect the strength and cardio documents from an emulator."""
 import argparse
 import json
 import subprocess
@@ -19,17 +19,19 @@ def main():
     suite = "com.yeonsik.fitnessapp.feature.workout.data.AndroidWorkoutExportFixtureTest"
     result = adb("shell", "am", "instrument", "-w", "-e", "class", suite,
                  args.package + ".test/androidx.test.runner.AndroidJUnitRunner").decode("utf-8")
-    if "OK (1 test)" not in result:
+    if "OK (2 tests)" not in result:
         raise RuntimeError(result)
     directory = Path("build/parity")
     directory.mkdir(parents=True, exist_ok=True)
-    for filename, expected_format in (("android-workout-transfer-v2.json", "yeonsik.workout-transfer"),
-                                      ("android-workout-backup.json", "fitness-os.local-backup")):
-        raw = adb("exec-out", "run-as", args.package, "cat", "cache/ios-workout-export/" + filename)
-        if json.loads(raw)["format"] != expected_format:
-            raise ValueError(f"Unexpected export format in {filename}")
-        (directory / filename).write_bytes(raw)
-        print(f"Collected {filename} ({len(raw)} bytes)")
+    for activity in ("workout", "cardio"):
+        for suffix, expected_format in (("transfer-v2", "yeonsik.workout-transfer"),
+                                        ("backup", "fitness-os.local-backup")):
+            filename = f"android-{activity}-{suffix}.json"
+            raw = adb("exec-out", "run-as", args.package, "cat", "cache/ios-workout-export/" + filename)
+            if json.loads(raw)["format"] != expected_format:
+                raise ValueError(f"Unexpected export format in {filename}")
+            (directory / filename).write_bytes(raw)
+            print(f"Collected {filename} ({len(raw)} bytes)")
 
 
 if __name__ == "__main__":

@@ -60,7 +60,8 @@ struct CardioLog: Codable, Identifiable, Sendable {
         enriched.gpsMeters = gpsMeters ?? source.gpsMeters
         enriched.averageBpm = averageBpm ?? source.averageBpm
         enriched.finishedAt = finishedAt ?? source.finishedAt
-        enriched.sourceDate = sourceDate ?? source.sourceDate
+        // A transfer can infer its day from a timestamp. The local backup includes Android's recorded date.
+        enriched.sourceDate = source.sourceDate ?? sourceDate
         enriched.reportedMeters = reportedMeters ?? source.reportedMeters
         if knownStartTime == false && source.knownStartTime != false {
             enriched.startedAt = source.startedAt

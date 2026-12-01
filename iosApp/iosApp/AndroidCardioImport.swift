@@ -157,7 +157,8 @@ enum AndroidCardioImport {
         let record = CardioLog(id: stableID(ownerID, source, sourceID), activityID: type?.id,
             environmentID: nil, title: title, startedAt: start, finishedAt: end, status: "completed",
             durationMillis: elapsed.map { $0 * 1000 }, averageBpm: try number(row, "averageHeartRate", positive: true),
-            sourceDate: rawDate, reportedMeters: try number(row, "distanceMeters") ?? timeSets.first.flatMap { try number($0, "distanceMeters") },
+            sourceDate: rawDate ?? AndroidWorkoutImport.transferDay(for: start),
+            reportedMeters: try number(row, "distanceMeters") ?? timeSets.first.flatMap { try number($0, "distanceMeters") },
             knownStartTime: preciseStart != nil)
         return ImportedCardioWorkout(sourceRecordID: sourceID, sourceOwnerID: ownerID, sourceApp: source, record: record, points: [])
     }

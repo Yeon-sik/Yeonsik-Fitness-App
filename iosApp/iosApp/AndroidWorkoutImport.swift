@@ -122,6 +122,13 @@ enum AndroidWorkoutImport {
         return result
     }
 
+    static func transferDay(for timestamp: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        let parts = calendar.dateComponents([.year, .month, .day], from: timestamp)
+        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
     static func read(_ data: Data) throws -> WorkoutImportBatch {
         guard data.count <= maxBytes else { throw WorkoutImportError("32 MiB 이하의 Android JSON 파일을 선택해 주세요.") }
         guard let root = try JSONSerialization.jsonObject(with: data) as? AndroidRow else {
@@ -166,7 +173,8 @@ enum AndroidWorkoutImport {
                                     exercises: try entries.enumerated().map { index, entry in
                                         try exercise(entry, sessionID: uuid, position: index + 1, version: version)
                                     })
-        session.importSource = WorkoutImportSource(owner: owner, app: app, recordID: key, day: day,
+        if status == "in_progress", endText != nil { session.plannedEnd = end }
+        session.importSource = WorkoutImportSource(owner: owner, app: app, recordID: key, day: day ?? transferDay(for: start),
                                                   memo: try row.string("memo"), startText: startText, endText: endText,
                                                   durationSeconds: duration, workoutType: try row.string("workoutType"),
                                                   category: try row.string("category"), detailLevel: version == 0 ? 3 : version,

@@ -7,6 +7,55 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testImportAndroidBackupThroughFilesAndReopenHistory() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tap(app.tabBars.buttons["설정"])
+        tap(app.buttons["운동 가져오기"])
+
+        func pickBackup() {
+            tap(app.buttons["pick-workout-file"])
+            let file = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "AndroidWorkoutFixture")).firstMatch
+            if !file.waitForExistence(timeout: 2) {
+                let browse = app.tabBars.buttons["Browse"]
+                if browse.waitForExistence(timeout: 3) { browse.tap() }
+                let local = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
+                let folder = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Yeonsik Fitness")).firstMatch
+                for _ in 0..<4 where !file.exists && !folder.exists && !local.exists {
+                    let back = app.navigationBars.buttons.matching(NSPredicate(format:
+                        "label IN %@", ["Browse", "Locations", "Back", "On My iPhone"])).firstMatch
+                    if back.waitForExistence(timeout: 2) { back.tap() }
+                    else if browse.exists { browse.tap() }
+                }
+                if !file.exists && !folder.exists { tap(local) }
+                if !file.exists { tap(folder) }
+            }
+            tap(file)
+            let open = app.buttons["Open"]
+            if open.waitForExistence(timeout: 2), open.isEnabled { open.tap() }
+            tap(app.buttons["confirm-workout-import"])
+        }
+
+        let result = app.staticTexts["import-result"]
+        pickBackup()
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertTrue(result.label.contains("근력 1건"), result.label)
+        pickBackup()
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertTrue(result.label.contains("중복 2건"), result.label)
+        app.terminate()
+        app.launch()
+        tap(app.tabBars.buttons["기록"])
+        let history = app.buttons["history-Android Transfer Strength"]
+        for _ in 0..<5 where !history.isHittable { app.swipeUp() }
+        tap(history)
+        XCTAssertTrue(app.staticTexts["100 lb · 10회"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["체중 · 45초"].exists)
+    }
+
+    @MainActor
     func testCatalogAppendPreservesCompletedWorkout() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -124,7 +173,7 @@ final class WorkoutFlowTests: XCTestCase {
         func writeNote(_ tag: String, _ value: String) {
             let toggle = node(tag + "-toggle")
             reveal(toggle); tap(toggle)
-            let input = app.textViews[tag + "-input"]
+            let input = app.textViews.firstMatch
             reveal(input); enter(value, into: input)
             tap(app.buttons["입력 완료"])
             let save = node(tag + "-save")

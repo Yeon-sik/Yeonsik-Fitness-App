@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
@@ -45,12 +46,11 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
                     button.addTarget(this, NSSelectorFromString(field::finishEditing.name), UIControlEventTouchUpInside)
                 })
             }
-        }, modifier = Modifier.fillMaxWidth().height(112.dp).border(1.dp, border, RoundedCornerShape(6.dp)),
+        }, modifier = Modifier.fillMaxWidth().height(112.dp).border(1.dp, border, RoundedCornerShape(6.dp)).testTag(tag),
             properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative,
                 isNativeAccessibilityEnabled = true), update = { field ->
                 field.setEditable(enabled)
                 field.accessibilityLabel = title
-                field.accessibilityIdentifier = tag
                 if (field.text() != value) field.setText(value)
             })
         Text(support, style = MaterialTheme.typography.bodySmall,

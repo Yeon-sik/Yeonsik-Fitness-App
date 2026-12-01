@@ -146,6 +146,8 @@ jobs:
             build/parity/catalog-android.json
             build/parity/android-workout-transfer-v2.json
             build/parity/android-workout-backup.json
+            build/parity/android-cardio-transfer-v2.json
+            build/parity/android-cardio-backup.json
           if-no-files-found: error
           overwrite: true
 
@@ -184,7 +186,7 @@ jobs:
 
       - name: Supply the Android files to XCTest
         if: needs.android-instrumented.result == 'success'
-        run: cp build/android-export/android-workout-{backup,transfer-v2}.json iosApp/iosAppTests/Fixtures/
+        run: cp build/android-export/android-{workout,cardio}-{backup,transfer-v2}.json iosApp/iosAppTests/Fixtures/
 
       - name: List available simulator devices
         run: xcrun simctl list devices available
