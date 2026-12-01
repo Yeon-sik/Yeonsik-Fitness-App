@@ -53,16 +53,16 @@ private struct SummaryController: UIViewControllerRepresentable {
         day.dateFormat = "yyyy-MM-dd"
         let earlier = history.drop(while: { $0.id != workout.id }).dropFirst()
         let recent = earlier.prefix(5).reversed().map { item in
-            WorkoutVolumePoint(date: day.string(from: item.startedAt), label: item.title, volumeKg: item.volumeKg)
+            WorkoutVolumePoint(date: item.formattedRecordDay(day), label: item.title, volumeKg: item.volumeKg)
         }
         let previous = earlier.first(where: { workout.routineID != nil && $0.routineID == workout.routineID }).map { item in
-            IosWorkoutSummaryKt.iosPreviousRoutine(date: day.string(from: item.startedAt), recordId: item.id.uuidString,
+            IosWorkoutSummaryKt.iosPreviousRoutine(date: item.formattedRecordDay(day), recordId: item.id.uuidString,
                                                   exercises: item.summaryExercises)
         }
         let snapshot = IosWorkoutSummaryKt.iosCompletedSnapshot(
             id: workout.id.uuidString, routineId: workout.routineID?.uuidString, title: workout.title,
             startedAt: iso.string(from: workout.startedAt), completedAt: iso.string(from: finished),
-            durationSeconds: Int32(clamping: max(0, Int(finished.timeIntervalSince(workout.startedAt)))),
+            durationSeconds: workout.recordedDurationSeconds ?? 0,
             exercises: workout.summaryExercises, recent: recent, previous: previous, conditionNote: workout.sessionNote ?? "")
         return IosWorkoutSummaryKt.makeWorkoutSummaryViewController(session: snapshot,
             onExercise: { if let id = UUID(uuidString: $0) { onExercise(id) } },
@@ -73,6 +73,26 @@ private struct SummaryController: UIViewControllerRepresentable {
 }
 
 extension LoggedWorkout {
+    func formattedRecordDay(_ formatter: DateFormatter) -> String {
+        importSource?.day ?? manualDay ?? formatter.string(from: startedAt)
+    }
+
+    var recordedStart: Date? {
+        importSource == nil || importSource?.startText != nil ? startedAt : nil
+    }
+
+    var recordedEnd: Date? {
+        importSource == nil || importSource?.importedAsActive == true || importSource?.endText != nil ? completedAt : nil
+    }
+
+    var recordedDurationSeconds: Int32? {
+        if let source = importSource, source.importedAsActive != true, let seconds = source.durationSeconds {
+            return Int32(clamping: seconds)
+        }
+        guard let start = recordedStart, let end = recordedEnd else { return nil }
+        return Int32(clamping: max(0, Int(end.timeIntervalSince(start))))
+    }
+
     var summaryExercises: [WorkoutSessionExercise] {
         exercises.enumerated().map { order, exercise in
             let linked = exercise.linkedCatalogID.flatMap { OrdinaryExerciseCatalog.byID[$0] }

@@ -23,7 +23,7 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
                                      enabled: Boolean, error: Boolean, support: String, tag: String) {
     val publish by rememberUpdatedState(edit)
     val listener = remember { object : NSObject(), UITextViewDelegateProtocol {
-        override fun textViewDidChange(textView: UITextView) { publish(textView.text.orEmpty()) }
+        override fun textViewDidChange(textView: UITextView) { publish(textView.text()) }
     } }
     val border = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -33,24 +33,25 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
                 @ObjCAction fun finishEditing() { resignFirstResponder() }
             }
             field.apply {
-                delegate = listener
+                setDelegate(listener)
                 adjustsFontForContentSizeCategory = true
-                font = UIFont.preferredFontForTextStyle(UIFontTextStyleBody)
+                setFont(UIFont.preferredFontForTextStyle(UIFontTextStyleBody))
+                setTextColor(UIColor.labelColor)
                 backgroundColor = UIColor.clearColor
-                inputAccessoryView = UIButton(frame = CGRectMake(0.0, 0.0, 320.0, 44.0)).also { button ->
+                setInputAccessoryView(UIButton(frame = CGRectMake(0.0, 0.0, 320.0, 44.0)).also { button ->
                     button.setTitle("입력 완료", forState = UIControlStateNormal)
                     button.setTitleColor(UIColor.systemBlueColor, forState = UIControlStateNormal)
                     button.backgroundColor = UIColor.secondarySystemBackgroundColor
                     button.addTarget(this, NSSelectorFromString(field::finishEditing.name), UIControlEventTouchUpInside)
-                }
+                })
             }
         }, modifier = Modifier.fillMaxWidth().height(112.dp).border(1.dp, border, RoundedCornerShape(6.dp)),
             properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative,
                 isNativeAccessibilityEnabled = true), update = { field ->
-                field.editable = enabled
+                field.setEditable(enabled)
                 field.accessibilityLabel = title
                 field.accessibilityIdentifier = tag
-                if (field.text != value) field.text = value
+                if (field.text() != value) field.setText(value)
             })
         Text(support, style = MaterialTheme.typography.bodySmall,
             color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)

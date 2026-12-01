@@ -132,6 +132,10 @@ private extension LoggedWorkout {
                   }) else { return nil }
             result.exercises[index].id = old.id
             result.exercises[index].linkedCatalogID = old.linkedCatalogID ?? new.linkedCatalogID
+            let identities = Dictionary(uniqueKeysWithValues: zip(new.sets, old.sets).map { ($0.0.id, $0.1.id) })
+            result.exercises[index].sets = zip(new.sets, old.sets).map {
+                $0.0.preservingIdentity($0.1.id, mapping: identities)
+            }
         }
         return result
     }

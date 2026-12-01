@@ -170,6 +170,13 @@ struct LoggedSet: Codable, Identifiable, Sendable {
         return copy
     }
 
+    func preservingIdentity(_ oldID: UUID, mapping: [UUID: UUID]) -> LoggedSet {
+        var copy = self
+        copy.id = oldID
+        copy.dropParentSetID = dropParentSetID.flatMap { mapping[$0] }
+        return copy
+    }
+
     func canonicalLoadKg(state: String?, recordType: String) -> Double? {
         switch state {
         case "assisted", "band_assisted": return assistedWeightKg

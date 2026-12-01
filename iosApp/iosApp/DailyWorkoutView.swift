@@ -15,32 +15,41 @@ struct DailyWorkoutView: UIViewControllerRepresentable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
-        let workouts = history.compactMap { workout -> DailyWorkoutSource? in
-            guard let end = workout.completedAt else { return nil }
+        let controller = IosDailyWorkoutHostKt.makeDailyWorkoutViewController(
+            initialDate: formatter.string(from: Date()), workoutsByDay: Self.sourcesByDay(history: history, cardio: cardio, formatter: formatter),
+            platform: context.coordinator
+        )
+        context.coordinator.host = controller
+        return controller
+    }
+
+    static func sourcesByDay(history: [LoggedWorkout], cardio: [CardioLog], formatter: DateFormatter) -> [String: [DailyWorkoutSource]] {
+        var result: [String: [DailyWorkoutSource]] = [:]
+        for workout in history where workout.completedAt != nil {
             let summary = workout.summaryExercises
             let exercises = summary.map { exercise in
                 DailyWorkoutExercise(name: exercise.name, sets: exercise.completedSets.map { set in
                     DailyWorkoutKt.recordedDailySet(set: set, id: set.id.lowercased())
                 }, id: exercise.id.lowercased())
             }
-            return IosDailyWorkoutHostKt.makeIosFitnessWorkout(
+            let source = IosDailyWorkoutHostKt.makeIosFitnessWorkout(
                 id: workout.id.uuidString, title: workout.title,
-                startMillis: workout.startedAt.milliseconds, endMillis: end.milliseconds, exercises: exercises,
+                startMillis: workout.recordedStart.map { KotlinLong(value: $0.milliseconds) },
+                endMillis: workout.recordedEnd.map { KotlinLong(value: $0.milliseconds) },
+                durationSeconds: workout.recordedDurationSeconds.map { KotlinInt(value: $0) }, exercises: exercises,
                 volumeKg: summary.reduce(0) { $0 + $1.totalVolumeKg }
             )
+            result[workout.formattedRecordDay(formatter), default: []].append(source)
         }
-        let cardioSources = cardio.map { record in
-            IosCardioHostKt.iosDailyCardio(id: record.id.uuidString.lowercased(), title: record.title,
+        for record in cardio where !record.isActive {
+            let source = IosCardioHostKt.iosDailyCardio(id: record.id.uuidString.lowercased(), title: record.title,
                 typeId: record.activityID ?? "", startMillis: record.knownStartTime == false ? -1 : record.startedAt.cardioMillis,
                 endMillis: record.finishedAt?.cardioMillis ?? -1,
                 durationSeconds: record.durationMillis.map { Int32(clamping: $0 / 1000) } ?? -1,
                 distance: record.recordedMeters ?? .nan, bpm: record.averageBpm ?? .nan)
+            result[record.sourceDate ?? formatter.string(from: record.startedAt), default: []].append(source)
         }
-        let controller = IosDailyWorkoutHostKt.makeDailyWorkoutViewController(
-            initialDate: formatter.string(from: Date()), workouts: workouts + cardioSources, platform: context.coordinator
-        )
-        context.coordinator.host = controller
-        return controller
+        return result
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}

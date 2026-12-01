@@ -46,7 +46,7 @@ def check(simulator, bundle, records):
         until = time.monotonic() + 30
         while time.monotonic() < until:
             migrated = json.loads(records.read_bytes())
-            if migrated["schemaVersion"] == 3:
+            if migrated["schemaVersion"] == 4:
                 return migrated
             time.sleep(0.25)
         raise AssertionError("App did not persist the migrated workout file")
@@ -79,6 +79,8 @@ def check(simulator, bundle, records):
                 for logged_set in exercise["sets"]:
                     logged_set.pop("isCompleted")
         assert migrate(version_two) == migrated
+        version_three = dict(current, schemaVersion=3)
+        assert migrate(version_three) == dict(version_three, schemaVersion=4)
         first = records.read_bytes()
         stop()
         launch()

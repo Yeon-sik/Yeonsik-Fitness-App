@@ -49,7 +49,11 @@ run_tests() {
     fi
 }
 catalog_case='YeonsikIosProofUITests/WorkoutFlowTests/testCatalogAppendPreservesCompletedWorkout'
-run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" test
+typed_case='YeonsikIosProofUITests/WorkoutFlowTests/testTimedAndAssistedSetsSurviveRelaunch'
+structure_case='YeonsikIosProofUITests/WorkoutFlowTests/testDropGroupsNotesAndRestSurviveRelaunch'
+cardio_case='YeonsikIosProofUITests/CardioRecordingTests'
+run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" "-skip-testing:$typed_case" \
+    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" test
 
 records_path() {
     local container
@@ -71,7 +75,7 @@ from pathlib import Path
 data = json.loads(Path(sys.argv[1]).read_text())
 workout = data["history"][0]
 logged_set = workout["exercises"][0]["sets"][0]
-assert data["schemaVersion"] == 3 and data.get("inProgress") is None
+assert data["schemaVersion"] == 4 and data.get("inProgress") is None
 exercise = workout["exercises"][0]
 assert len(exercise["sets"]) == 1 and logged_set["isCompleted"] is True
 assert exercise["id"] != exercise["routineExerciseID"]
@@ -145,6 +149,10 @@ assert before == after, "Appending must preserve existing routines, completed ex
 Path(sys.argv[3]).write_text(json.dumps(projection, ensure_ascii=False), encoding="utf-8")
 print("iOS persisted catalog after restart:", projection)
 PY
+run_tests advanced "-only-testing:$typed_case" "-only-testing:$structure_case" "-only-testing:$cardio_case" test-without-building
+xcrun simctl bootstatus "$simulator" -b
+python3 scripts/ios/check-structured-workout.py "$(records_path FitnessWorkout/workouts.json)"
+python3 scripts/ios/verify-cardio-recordings.py "$(records_path FitnessCardio/cardio.sqlite)"
 if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
     xcrun simctl shutdown "$simulator"
 fi

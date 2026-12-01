@@ -144,13 +144,17 @@ jobs:
           path: |
             build/parity/android.json
             build/parity/catalog-android.json
+            build/parity/android-workout-transfer-v2.json
+            build/parity/android-workout-backup.json
           if-no-files-found: error
           overwrite: true
 
   ios-host:
     name: iOS simulator gates
+    needs: android-instrumented
+    if: ${{ !cancelled() }}
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dorg.gradle.workers.max=2'
     steps:
@@ -170,6 +174,17 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Fetch this run's synthetic Android exports
+        if: needs.android-instrumented.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: ordinary-workout-android
+          path: build/android-export
+
+      - name: Supply the Android files to XCTest
+        if: needs.android-instrumented.result == 'success'
+        run: cp build/android-export/android-workout-{backup,transfer-v2}.json iosApp/iosAppTests/Fixtures/
 
       - name: List available simulator devices
         run: xcrun simctl list devices available

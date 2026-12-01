@@ -46,7 +46,7 @@ interface IosDailyWorkoutFileReply {
 @OptIn(ExperimentalForeignApi::class)
 fun makeDailyWorkoutViewController(
     initialDate: String,
-    workouts: List<DailyWorkoutSource>,
+    workoutsByDay: Map<String, List<DailyWorkoutSource>>,
     platform: IosDailyWorkoutPlatform
 ): UIViewController = ComposeUIViewController {
     val dark = isSystemInDarkTheme()
@@ -55,11 +55,9 @@ fun makeDailyWorkoutViewController(
         typography = remember { fitnessTypography() },
         shapes = remember { fitnessShapes() }
     ) {
-        val repository = remember(workouts) {
+        val repository = remember(workoutsByDay) {
             DailyWorkoutRepository(IosDailyWorkoutStorage()) { day ->
-                val start = day.start.toEpochMilliseconds()
-                val end = day.end.toEpochMilliseconds()
-                workouts.filter { it.startMillis?.let { time -> time in start until end } == true }
+                workoutsByDay[day.date.toString()].orEmpty()
             }
         }
         val access = remember(platform) {
@@ -87,10 +85,11 @@ fun makeDailyWorkoutViewController(
 }
 
 fun makeIosFitnessWorkout(
-    id: String, title: String, startMillis: Long, endMillis: Long, exercises: List<DailyWorkoutExercise>, volumeKg: Double
+    id: String, title: String, startMillis: Long?, endMillis: Long?, durationSeconds: Int?,
+    exercises: List<DailyWorkoutExercise>, volumeKg: Double
 ) = DailyWorkoutSource(
     WorkoutOrigin.FITNESS, WorkoutOrigin.FITNESS.label, id, title, DailyWorkoutKind.STRENGTH,
-    startMillis, endMillis, ((endMillis - startMillis) / 1000).toInt().takeIf { it > 0 }, exercises = exercises,
+    startMillis, endMillis, durationSeconds?.takeIf { it > 0 }, exercises = exercises,
     totalVolumeKg = volumeKg
 )
 

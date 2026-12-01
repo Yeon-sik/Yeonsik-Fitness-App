@@ -106,6 +106,8 @@ extension WorkoutStore {
             session.exercises[index].name = row.displayName
             session.exercises[index].catalog = row.catalog
             session.exercises[index].manualRecordType = row.manualRecordType
+            session.exercises[index].sourceExerciseID = row.sourceExerciseID ?? row.catalog?.id
+            session.exercises[index].sourceRecordType = nil
             session.exercises[index].manualBodyPartID = row.manualBodyPartID
             session.exercises[index].manualEquipmentID = row.manualEquipmentID
             session.exercises[index].linkedCatalogID = nil

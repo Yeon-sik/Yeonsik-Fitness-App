@@ -20,6 +20,7 @@ final class WorkoutFlowTests: XCTestCase {
         app.launch()
         openRoutine()
         tap(app.buttons["add-catalog-exercise"])
+        searchCatalog("Machine Decline Chest Press", in: app)
         let pick = bodyControl(app, identifier: "catalog-select-chest_machine_decline_chest_press", label: "\(added) 선택")
         tap(pick)
         tap(bodyControl(app, identifier: "exercise-picker-confirm", label: "1개 종목 추가"))
@@ -35,6 +36,225 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
         XCTAssertTrue(app.staticTexts["RIR 2"].exists)
         XCTAssertFalse(app.staticTexts[added].exists)
+        app.terminate()
+    }
+
+    @MainActor
+    func testTimedAndAssistedSetsSurviveRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tap(app.tabBars.buttons["설정"])
+        tap(bodyControl(app, identifier: "display-lb", label: "파운드"))
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.buttons["무산소 운동"])
+        tap(app.buttons["start-free-workout"])
+
+        func append(_ search: String, _ name: String, _ preset: String) {
+            tap(app.buttons["종목 추가"])
+            searchCatalog(search, in: app)
+            tap(bodyControl(app, identifier: "catalog-select-\(preset)", label: "\(name) 선택"))
+            tap(bodyControl(app, identifier: "exercise-picker-confirm", label: "1개 종목 추가"))
+            XCTAssertTrue(app.buttons["exercise-\(name)"].waitForExistence(timeout: 15))
+        }
+        func completion() -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch
+        }
+        append("Plank", "플랭크", "abs_bodyweight_plank")
+        append("Assisted Pull-Up", "어시스트 풀업", "back_machine_assisted_pull_up")
+        tap(app.buttons["exercise-플랭크"])
+        let seconds = app.textFields["시간(초)"]
+        enterBodyWeight("45", into: seconds, in: app)
+        XCTAssertFalse(app.textFields["RIR"].exists)
+        tap(app.buttons["입력 저장"])
+        tapEnabled(completion())
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["exercise-어시스트 풀업"])
+        enterBodyWeight("35", into: app.textFields["보조(lb)"], in: app)
+        tap(app.buttons["다음"])
+        tap(app.keyboards.keys["8"])
+        tap(app.buttons["다음"])
+        tap(app.buttons["입력 저장"])
+        tapEnabled(completion())
+
+        app.terminate()
+        app.launch()
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.descendants(matching: .any)["resume-workout"])
+        tap(app.buttons["exercise-플랭크"])
+        assertFieldValue("45", in: seconds)
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["exercise-어시스트 풀업"])
+        assertFieldValue("35", in: app.textFields["보조(lb)"])
+        assertFieldValue("8", in: app.textFields["횟수"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tapEnabled(app.buttons["finish-workout"])
+        XCTAssertTrue(app.navigationBars["운동 요약"].waitForExistence(timeout: 15))
+        let records = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
+        for _ in 0..<12 where !records.isHittable { app.swipeUp() }
+        tap(records)
+        tap(app.descendants(matching: .any).matching(identifier: "history-루틴 없이 운동").firstMatch)
+        XCTAssertTrue(app.staticTexts["체중 · 45초"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["보조 35 lb · 8회"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "추정 1RM")).firstMatch.exists)
+        app.terminate()
+    }
+
+    @MainActor
+    private func searchCatalog(_ query: String, in app: XCUIApplication) {
+        enter(query + "\n", into: app.textFields["종목 검색"])
+        tap(app.buttons["검색"])
+    }
+
+    @MainActor
+    func testDropGroupsNotesAndRestSurviveRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let routineName = "StructureLab-" + String(UUID().uuidString.prefix(8))
+        let first = "머신 디클라인 체스트 프레스"
+        let second = "StructurePartner"
+        func node(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func reveal(_ control: XCUIElement) {
+            for _ in 0..<5 where !control.isHittable { app.swipeUp() }
+        }
+        func openStrength() {
+            tap(app.tabBars.buttons["피트니스"])
+            tap(app.buttons["무산소 운동"])
+        }
+        func writeNote(_ tag: String, _ value: String) {
+            let toggle = node(tag + "-toggle")
+            reveal(toggle); tap(toggle)
+            let input = app.textViews[tag + "-input"]
+            reveal(input); enter(value, into: input)
+            tap(app.buttons["입력 완료"])
+            let save = node(tag + "-save")
+            reveal(save); tapEnabled(save)
+            waitUntilGone(input)
+        }
+        func complete(_ index: Int) {
+            let boxes = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-"))
+            tapEnabled(boxes.element(boundBy: index))
+        }
+        app.launch()
+        openStrength()
+        tap(app.buttons["create-routine"])
+        enter(routineName, into: app.textFields["routine-name"])
+        enter("Machine Decline Chest Press\n", into: app.textFields["exercise-name"])
+        tap(app.buttons["종목 추가"])
+        enter(second, into: app.textFields.matching(identifier: "exercise-name").element(boundBy: 1))
+        tap(app.buttons["save-routine"])
+        tap(node("routine-" + routineName))
+        tap(app.buttons["start-workout"])
+        tap(node("exercise-" + first))
+        tapEnabled(bodyControl(app, identifier: "add-set", label: "세트 추가"))
+        tap(app.buttons["운동 설정"])
+        tap(node("structure-type-1"))
+        tap(bodyControl(app, identifier: "workout-set-type-warmup", label: "세트 유형 변경 · 워밍업"))
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "워밍업"),
+                                                object: node("structure-type-1"))
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed)
+        tap(node("structure-type-1"))
+        tap(bodyControl(app, identifier: "workout-set-type-drop", label: "세트 유형 변경 · 드롭세트"))
+        tapEnabled(node("structure-add-drop-1"))
+        tap(node("workout-exercise-group"))
+        tap(node("exercise-group-type-compound"))
+        tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+            "exercise-group-partner-", second)).firstMatch)
+        writeNote("workout-setup-note", "Seat 4")
+        writeNote("workout-condition-note", "Training day")
+        tap(app.buttons["닫기"])
+        complete(0)
+        XCTAssertTrue(app.navigationBars[first].exists)
+        XCTAssertFalse(app.buttons["건너뛰기"].exists)
+        complete(1)
+        XCTAssertTrue(app.navigationBars[second].waitForExistence(timeout: 15))
+        tap(app.buttons["운동 설정"])
+        let rest = app.textFields["운동 휴식 시간"]
+        enterBodyWeight("600", into: rest, in: app, replacing: "90")
+        tap(app.buttons["입력 저장"])
+        tapEnabled(app.buttons["닫기"])
+        complete(0)
+        XCTAssertTrue(app.navigationBars[first].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["건너뛰기"].waitForExistence(timeout: 15))
+        app.terminate()
+        app.launch()
+        tap(app.tabBars.buttons["피트니스"])
+        tap(node("resume-workout"))
+        tapEnabled(app.buttons["건너뛰기"])
+        tap(node("exercise-" + first))
+        tap(app.buttons["운동 설정"])
+        XCTAssertTrue(node("structure-add-drop-1").waitForExistence(timeout: 10))
+        XCTAssertTrue(node("workout-exercise-group").label.contains("컴파운드"))
+        tap(app.buttons["닫기"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tapEnabled(app.buttons["finish-workout"])
+        let records = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
+        for _ in 0..<12 where !records.isHittable { app.swipeUp() }
+        tap(records)
+        tap(node("history-" + routineName))
+        XCTAssertTrue(app.staticTexts["Training day"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value == %@",
+                                                                           "Seat 4", "Seat 4")).firstMatch.exists)
+        openStrength()
+        tap(node("routine-" + routineName))
+        tap(app.buttons["start-workout"])
+        tap(node("exercise-" + first))
+        tap(app.buttons["운동 설정"])
+        let setup = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Seat 4")).firstMatch
+        reveal(setup)
+        XCTAssertTrue(setup.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Training day")).firstMatch.exists)
+        tap(app.buttons["닫기"])
+        tap(app.navigationBars.buttons.firstMatch)
+        let discard = app.buttons["진행 중 운동 삭제"]
+        reveal(discard); tap(discard)
+        tap(app.buttons["운동 삭제"])
+        XCTAssertTrue(app.buttons["무산소 운동"].waitForExistence(timeout: 15))
+        app.terminate()
+        recordPastManualExercise(in: app)
+    }
+
+    @MainActor
+    private func recordPastManualExercise(in app: XCUIApplication) {
+        let name = "StructurePastManual"
+        app.launch()
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.buttons["무산소 운동"])
+        tap(app.buttons["지난 운동 수동 등록"])
+        let day = app.textFields["운동 날짜 (YYYY-MM-DD)"]
+        XCTAssertTrue(day.waitForExistence(timeout: 15))
+        XCTAssertEqual(app.textFields["시작 시각 (HH:mm)"].value as? String, "18:00")
+        XCTAssertEqual(app.textFields["운동 시간 (분)"].value as? String, "60")
+        let chosenDay = day.value as? String ?? ""
+        XCTAssertEqual(chosenDay.count, 10)
+        tap(app.buttons["세트 입력으로 이동"])
+        tap(app.buttons["운동 직접 입력"])
+        let save = app.buttons["운동 추가"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertFalse(save.isEnabled)
+        enter(name + "\n", into: app.textFields["운동명"])
+        tap(bodyControl(app, identifier: "manual-choice-part", label: "부위: 선택"))
+        tap(bodyControl(app, identifier: "manual-choice-part-legs", label: "하체"))
+        tap(bodyControl(app, identifier: "manual-choice-equipment", label: "장비: 선택"))
+        tap(bodyControl(app, identifier: "manual-choice-equipment-kettlebell", label: "케틀벨"))
+        tap(bodyControl(app, identifier: "manual-choice-type", label: "기록 방식: 선택"))
+        tap(bodyControl(app, identifier: "manual-choice-type-reps_only", label: "반복"))
+        tapEnabled(save)
+        let exercise = app.buttons["exercise-" + name]
+        tap(exercise)
+        enterBodyWeight("12", into: app.textFields["횟수"], in: app)
+        tap(app.buttons["다음"])
+        tap(app.buttons["입력 저장"])
+        tapEnabled(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch)
+        app.terminate()
+        app.launch()
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.descendants(matching: .any)["resume-workout"])
+        tap(exercise)
+        assertFieldValue("12", in: app.textFields["횟수"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tapEnabled(app.buttons["finish-workout"])
+        XCTAssertTrue(app.navigationBars["운동 요약"].waitForExistence(timeout: 15))
         app.terminate()
     }
 

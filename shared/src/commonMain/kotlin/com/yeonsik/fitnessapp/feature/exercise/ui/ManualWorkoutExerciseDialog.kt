@@ -56,11 +56,11 @@ fun ManualWorkoutExerciseDialog(
                 verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
                 Text("수동 운동으로 기록합니다. 완료 후 정식 운동에 연결할 수 있습니다.")
                 nameInput(name) { if (!saving) name = it }
-                ManualExerciseChoice("부위", partId, !saving,
+                ManualExerciseChoice("part", "부위", partId, !saving,
                     BodyPart.entries.map { it.id to it.labelKo }) { partId = it }
-                ManualExerciseChoice("장비", equipmentId, !saving,
+                ManualExerciseChoice("equipment", "장비", equipmentId, !saving,
                     EquipmentType.entries.map { it.id to it.labelKo }) { equipmentId = it }
-                ManualExerciseChoice("기록 방식", recordType, !saving,
+                ManualExerciseChoice("type", "기록 방식", recordType, !saving,
                     StrengthRecordType.entries.map { it.id to it.label }) { recordType = it }
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
@@ -76,16 +76,18 @@ fun ManualWorkoutExerciseDialog(
 }
 
 @Composable
-private fun ManualExerciseChoice(label: String, selected: String, enabled: Boolean,
+private fun ManualExerciseChoice(key: String, label: String, selected: String, enabled: Boolean,
                                  choices: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
-        FitnessOutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        FitnessOutlinedButton(onClick = { expanded = true }, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("manual-choice-$key")) {
             Text("$label: ${choices.firstOrNull { it.first == selected }?.second ?: "선택"}")
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onSelect(id) })
+                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onSelect(id) },
+                    modifier = Modifier.testTag("manual-choice-$key-$id"))
             }
         }
     }
