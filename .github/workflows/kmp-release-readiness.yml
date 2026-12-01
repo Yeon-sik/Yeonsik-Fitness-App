@@ -171,6 +171,8 @@ jobs:
 
   ios-host:
     name: iOS simulator gates
+    outputs:
+      ordinary-artifact: ${{ steps.ordinary.outputs.artifact-id }}
     needs: android-kmp
     if: ${{ !cancelled() }}
     runs-on: macos-15
@@ -218,9 +220,11 @@ jobs:
           :shared:iosSimulatorArm64Test
 
       - name: Run workout and shared body UI, relaunch and reinstall checks
-        run: bash scripts/ios/test-workout-simulator.sh
+        id: baseline
+        run: bash scripts/ios/test-workout-simulator.sh baseline
 
       - name: Keep the synthetic iOS record
+        id: ordinary
         if: ${{ !cancelled() && hashFiles('build/ios-sideload/ios.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
@@ -230,6 +234,22 @@ jobs:
             build/ios-sideload/catalog-ios.json
           if-no-files-found: error
           overwrite: true
+
+      - name: Import an Android backup through Files, repeat and reopen history
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: bash scripts/ios/test-workout-simulator.sh import
+
+      - name: Record timed and assisted strength sets
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: bash scripts/ios/test-workout-simulator.sh typed
+
+      - name: Record drop groups, notes, rest and a past workout
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: bash scripts/ios/test-workout-simulator.sh structure
+
+      - name: Record and reopen indoor and outdoor cardio
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: bash scripts/ios/test-workout-simulator.sh cardio
 
       - name: Keep simulator test results and workout summary screenshot
         if: always()
@@ -283,6 +303,7 @@ jobs:
 
   workout-parity:
     name: Compare completed Android and iOS records
+    if: ${{ !cancelled() && needs.android-instrumented.result == 'success' && needs.ios-host.outputs.ordinary-artifact != '' }}
     needs: [android-instrumented, ios-host]
     runs-on: ubuntu-24.04
     steps:

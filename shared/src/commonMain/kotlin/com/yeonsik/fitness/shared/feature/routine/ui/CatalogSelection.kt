@@ -43,7 +43,8 @@ fun CatalogPendingSelection(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(choice.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { remove(choice.id) }, enabled = !saving,
-                        modifier = Modifier.semantics { contentDescription = "${choice.name} 목록에서 빼기" }) {
+                        modifier = Modifier.testTag("catalog-pending-remove-${choice.id}")
+                            .semantics { contentDescription = "${choice.name} 목록에서 빼기" }) {
                         Text("빼기")
                     }
                 }

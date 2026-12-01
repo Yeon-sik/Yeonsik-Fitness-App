@@ -53,15 +53,74 @@ typed_case='YeonsikIosProofUITests/WorkoutFlowTests/testTimedAndAssistedSetsSurv
 structure_case='YeonsikIosProofUITests/WorkoutFlowTests/testDropGroupsNotesAndRestSurviveRelaunch'
 cardio_case='YeonsikIosProofUITests/CardioRecordingTests'
 import_case='YeonsikIosProofUITests/WorkoutFlowTests/testImportAndroidBackupThroughFilesAndReopenHistory'
-run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" "-skip-testing:$typed_case" \
-    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" "-skip-testing:$import_case" test
-
 records_path() {
     local container
     container="$(xcrun simctl get_app_container "$simulator" "$bundle_id" data)" || return
     [[ -n "$container" ]] || return 1
     printf '%s/Library/Application Support/%s\n' "$container" "$1"
 }
+
+# Each feature starts from the same synthetic completed session. A failed interaction
+# cannot leave an active workout behind for the next XCTest invocation.
+checkpoint="$output/workout-after-catalog.json"
+run_feature() {
+    local phase="$1" selector
+    xcrun simctl bootstatus "$simulator" -b || return 1
+    xcrun simctl terminate "$simulator" "$bundle_id" >/dev/null 2>&1 || true
+    cp "$checkpoint" "$(records_path FitnessWorkout/workouts.json)" || return 1
+    case "$phase" in
+        import)
+            local container documents
+            container="$(xcrun simctl get_app_container "$simulator" "$bundle_id" data)" || return 1
+            [[ -n "$container" ]] || return 1
+            documents="$container/Documents"
+            mkdir -p "$documents" || return 1
+            cp iosApp/iosAppTests/Fixtures/android-workout-backup.json "$documents/AndroidWorkoutFixture.json" || return 1
+            selector="$import_case" ;;
+        typed) selector="$typed_case" ;;
+        structure) selector="$structure_case" ;;
+        cardio) selector="$cardio_case" ;;
+        *) echo "Unknown simulator test phase: $phase" >&2; return 2 ;;
+    esac
+    run_tests "$phase" "-only-testing:$selector" test-without-building || return 1
+    xcrun simctl bootstatus "$simulator" -b || return 1
+    case "$phase" in
+        import)
+            local records digest
+            records="$(records_path FitnessWorkout/workouts.json)" || return 1
+            python3 - "$checkpoint" "$records" iosApp/iosAppTests/Fixtures/android-workout-backup.json <<'PY' || return 1
+import json, sys
+from pathlib import Path
+
+before, after, backup = (json.loads(Path(path).read_bytes()) for path in sys.argv[1:])
+android, = backup["tables"]["workout_records"]
+imported, = [row for row in after["history"] if row.get("importSource", {}).get("recordID") == android["id"]]
+assert [row for row in after["history"] if row["id"] != imported["id"]] == before["history"]
+assert [r for r in after["routines"] if r.get("importedID") is None] == before["routines"]
+assert {s["sourceSetID"] for ex in imported["exercises"] for s in ex["sets"]} == {
+    s["id"] for s in backup["tables"]["workout_sets"]
+}
+PY
+            digest="$(shasum -a 256 "$records" | cut -d ' ' -f 1)" || return 1
+            xcrun simctl install "$simulator" "$app" || return 1
+            records="$(records_path FitnessWorkout/workouts.json)" || return 1
+            [[ "$digest" == "$(shasum -a 256 "$records" | cut -d ' ' -f 1)" ]] || return 1
+            echo 'Verified the Android set identities, original iPhone history and byte-for-byte preservation after reinstall.'
+            ;;
+        typed) python3 scripts/ios/check-typed-workout.py "$(records_path FitnessWorkout/workouts.json)" ;;
+        structure) python3 scripts/ios/check-structured-workout.py "$(records_path FitnessWorkout/workouts.json)" ;;
+        cardio) python3 scripts/ios/verify-cardio-recordings.py "$(records_path FitnessCardio/cardio.sqlite)" ;;
+    esac
+}
+
+phase="${1:-all}"
+if [[ "$phase" != baseline && "$phase" != all ]]; then
+    run_feature "$phase"
+    exit
+fi
+
+run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" "-skip-testing:$typed_case" \
+    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" "-skip-testing:$import_case" test
 
 # Xcode can shut down the simulator after testing. Container lookup requires it to be booted.
 xcrun simctl bootstatus "$simulator" -b
@@ -150,18 +209,10 @@ assert before == after, "Appending must preserve existing routines, completed ex
 Path(sys.argv[3]).write_text(json.dumps(projection, ensure_ascii=False), encoding="utf-8")
 print("iOS persisted catalog after restart:", projection)
 PY
-run_tests advanced "-only-testing:$typed_case" "-only-testing:$structure_case" "-only-testing:$cardio_case" test-without-building
-xcrun simctl bootstatus "$simulator" -b
-python3 scripts/ios/check-structured-workout.py "$(records_path FitnessWorkout/workouts.json)"
-python3 scripts/ios/verify-cardio-recordings.py "$(records_path FitnessCardio/cardio.sqlite)"
-
-# Offer the actual Android backup in Files → On My iPhone → Yeonsik Fitness.
-# Workouts stay private in Application Support. Only the synthetic exchange file goes in Documents.
-documents="$(xcrun simctl get_app_container "$simulator" "$bundle_id" data)/Documents"
-mkdir -p "$documents"
-cp iosApp/iosAppTests/Fixtures/android-workout-backup.json "$documents/AndroidWorkoutFixture.json"
-run_tests import "-only-testing:$import_case" test-without-building
-
-if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
-    xcrun simctl shutdown "$simulator"
-fi
+cp "$(records_path FitnessWorkout/workouts.json)" "$checkpoint"
+[[ "$phase" == baseline ]] && exit 0
+failed=()
+for feature in import typed structure cardio; do
+    run_feature "$feature" || failed+=("$feature")
+done
+if (( ${#failed[@]} )); then echo "Failed simulator tests: ${failed[*]}" >&2; exit 1; fi

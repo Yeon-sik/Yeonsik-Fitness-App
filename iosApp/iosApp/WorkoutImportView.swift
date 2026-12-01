@@ -11,6 +11,14 @@ struct WorkoutImportView: View {
     @State private var error: String?
 
     var body: some View {
+        if #available(iOS 17.0, *) {
+            importForm.fileDialogDefaultDirectory(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        } else {
+            importForm
+        }
+    }
+
+    private var importForm: some View {
         List {
             Section("Android에서 내보내기") {
                 Text("Android 설정에서 로컬 백업을 내보낸 뒤 iPhone의 파일 앱으로 옮겨 주세요. 로컬 백업에는 운동 전송 JSON에 없는 루틴과 유산소 경로도 들어 있습니다.")

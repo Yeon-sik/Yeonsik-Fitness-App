@@ -52,7 +52,9 @@ final class WorkoutFlowTests: XCTestCase {
         for _ in 0..<5 where !history.isHittable { app.swipeUp() }
         tap(history)
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["체중 · 45초"].exists)
+        let timedSet = app.staticTexts["체중 · 45초"]
+        for _ in 0..<4 where !timedSet.exists { app.swipeUp() }
+        XCTAssertTrue(timedSet.exists, app.debugDescription)
     }
 
     @MainActor
@@ -98,16 +100,35 @@ final class WorkoutFlowTests: XCTestCase {
         tap(app.tabBars.buttons["피트니스"])
         tap(app.buttons["무산소 운동"])
         tap(app.buttons["start-free-workout"])
+        XCTAssertTrue(app.navigationBars["루틴 없이 운동"].waitForExistence(timeout: 15), app.debugDescription)
 
         func append(_ search: String, _ name: String, _ preset: String) {
             tap(app.buttons["종목 추가"])
             searchCatalog(search, in: app)
-            tap(bodyControl(app, identifier: "catalog-select-\(preset)", label: "\(name) 선택"))
-            tap(bodyControl(app, identifier: "exercise-picker-confirm", label: "1개 종목 추가"))
+            assertFieldValue(search, in: app.textFields["종목 검색"])
+            waitUntilGone(app.keyboards.firstMatch)
+            let option = app.buttons["catalog-select-\(preset)"]
+            let queued = app.buttons["catalog-pending-remove-\(preset)"]
+            let confirm = app.buttons["exercise-picker-confirm"]
+            tapEnabled(option)
+            if !queued.waitForExistence(timeout: 3), option.exists, option.isEnabled {
+                XCTAssertTrue(option.isHittable, option.debugDescription)
+                option.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(queued.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertFalse(option.isEnabled, option.debugDescription)
+            tapEnabled(confirm)
             XCTAssertTrue(app.buttons["exercise-\(name)"].waitForExistence(timeout: 15))
         }
-        func completion() -> XCUIElement {
-            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch
+        func completeAndReturn(_ name: String) {
+            tap(app.buttons["입력 저장"])
+            waitUntilGone(app.keyboards.firstMatch)
+            let complete = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch
+            tapEnabled(complete)
+            tap(app.navigationBars.buttons.firstMatch)
+            let saved = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@",
+                                                          "exercise-\(name)", "1/1세트")).firstMatch
+            XCTAssertTrue(saved.waitForExistence(timeout: 10), app.debugDescription)
         }
         append("Plank", "플랭크", "abs_bodyweight_plank")
         append("Assisted Pull-Up", "어시스트 풀업", "back_machine_assisted_pull_up")
@@ -115,16 +136,14 @@ final class WorkoutFlowTests: XCTestCase {
         let seconds = app.textFields["시간(초)"]
         enterBodyWeight("45", into: seconds, in: app)
         XCTAssertFalse(app.textFields["RIR"].exists)
-        tap(app.buttons["입력 저장"])
-        tapEnabled(completion())
-        tap(app.navigationBars.buttons.firstMatch)
+        completeAndReturn("플랭크")
         tap(app.buttons["exercise-어시스트 풀업"])
         enterBodyWeight("35", into: app.textFields["보조(lb)"], in: app)
         tap(app.buttons["다음"])
         tap(app.keyboards.keys["8"])
+        assertFieldValue("8", in: app.textFields["횟수"])
         tap(app.buttons["다음"])
-        tap(app.buttons["입력 저장"])
-        tapEnabled(completion())
+        completeAndReturn("어시스트 풀업")
 
         app.terminate()
         app.launch()
@@ -164,21 +183,35 @@ final class WorkoutFlowTests: XCTestCase {
         let second = "StructurePartner"
         func node(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
         func reveal(_ control: XCUIElement) {
-            for _ in 0..<5 where !control.isHittable { app.swipeUp() }
+            // Scroll in the sheet's outer gutter so embedded UIKit editors do not consume the drag.
+            for _ in 0..<6 {
+                if control.exists && control.isHittable { return }
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.75))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35))
+                start.press(forDuration: 0.04, thenDragTo: end)
+            }
         }
         func openStrength() {
             tap(app.tabBars.buttons["피트니스"])
             tap(app.buttons["무산소 운동"])
         }
-        func writeNote(_ tag: String, _ value: String) {
+        func writeNote(_ tag: String, title: String, value: String) {
             let toggle = node(tag + "-toggle")
-            reveal(toggle); tap(toggle)
-            let input = app.textViews.firstMatch
-            reveal(input); enter(value, into: input)
-            tap(app.buttons["입력 완료"])
+            reveal(toggle)
+            tap(toggle)
+            let input = app.textViews[title]
+            reveal(input)
+            tap(input)
+            // UIKit owns the first responder across keyboard presentation and the sheet's relayout.
+            app.typeText(value)
+            let done = app.buttons["입력 완료"]
+            if done.isHittable { tap(done) }
             let save = node(tag + "-save")
-            reveal(save); tapEnabled(save)
-            waitUntilGone(input)
+            reveal(save)
+            tapEnabled(save)
+            waitUntilGone(save)
+            let preview = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", value)).firstMatch
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
         }
         func complete(_ index: Int) {
             let boxes = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-"))
@@ -209,8 +242,8 @@ final class WorkoutFlowTests: XCTestCase {
         tap(node("exercise-group-type-compound"))
         tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
             "exercise-group-partner-", second)).firstMatch)
-        writeNote("workout-setup-note", "Seat 4")
-        writeNote("workout-condition-note", "Training day")
+        writeNote("workout-setup-note", title: "기구 설정/메모", value: "Seat 4")
+        writeNote("workout-condition-note", title: "오늘 컨디션", value: "Training day")
         tap(app.buttons["닫기"])
         complete(0)
         XCTAssertTrue(app.navigationBars[first].exists)
@@ -281,11 +314,15 @@ final class WorkoutFlowTests: XCTestCase {
         let save = app.buttons["운동 추가"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertFalse(save.isEnabled)
-        enter(name + "\n", into: app.textFields["운동명"])
+        tap(app.textFields["운동명"])
+        app.typeText(name + "\n")
         tap(bodyControl(app, identifier: "manual-choice-part", label: "부위: 선택"))
         tap(bodyControl(app, identifier: "manual-choice-part-legs", label: "하체"))
         tap(bodyControl(app, identifier: "manual-choice-equipment", label: "장비: 선택"))
-        tap(bodyControl(app, identifier: "manual-choice-equipment-kettlebell", label: "케틀벨"))
+        let kettlebell = bodyControl(app, identifier: "manual-choice-equipment-kettlebell", label: "케틀벨")
+        let equipmentMenu = app.scrollViews.containing(.any, identifier: "manual-choice-equipment-kettlebell").firstMatch
+        for _ in 0..<4 where !kettlebell.isHittable && equipmentMenu.exists { equipmentMenu.swipeUp() }
+        tap(kettlebell)
         tap(bodyControl(app, identifier: "manual-choice-type", label: "기록 방식: 선택"))
         tap(bodyControl(app, identifier: "manual-choice-type-reps_only", label: "반복"))
         tapEnabled(save)
@@ -295,6 +332,9 @@ final class WorkoutFlowTests: XCTestCase {
         tap(app.buttons["다음"])
         tap(app.buttons["입력 저장"])
         tapEnabled(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch)
+        tap(app.navigationBars.buttons.firstMatch)
+        let completed = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "exercise-" + name, "1/1세트")).firstMatch
+        XCTAssertTrue(completed.waitForExistence(timeout: 15))
         app.terminate()
         app.launch()
         tap(app.tabBars.buttons["피트니스"])
@@ -725,7 +765,7 @@ final class WorkoutFlowTests: XCTestCase {
 
     @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(element)", file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(element)\n\(XCUIApplication().debugDescription)", file: file, line: line)
         element.tap()
     }
 }
