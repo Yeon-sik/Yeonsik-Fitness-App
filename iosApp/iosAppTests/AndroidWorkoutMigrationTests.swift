@@ -201,6 +201,24 @@ final class AndroidWorkoutMigrationTests: XCTestCase {
         XCTAssertEqual(local.history[0].exercises[0].sets[0].id, original)
         XCTAssertEqual(local.history[0].exercises[0].sets[0].sourceSetID, "legacy-set-7")
     }
+
+    func testBackupKeepsEquipmentNotesWhenThePreviousWorkoutWasDeleted() throws {
+        var backup = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("android-workout-backup")) as? AndroidRow)
+        var tables = try XCTUnwrap(backup["tables"] as? AndroidRow)
+        let rows = try tables.objects("workout_exercises")
+        let bench = try XCTUnwrap(rows.first { $0["exercise_id"] as? String == "chest_barbell_flat_bench_press" })
+        let parts = try ["variant", bench.required("family_id"), bench.required("canonical_variant_key"), bench.required("record_type")]
+        let key = String(decoding: try JSONEncoder().encode(parts), as: UTF8.self)
+        for table in ["workout_records", "workout_exercises", "workout_sets", "routines", "routine_exercises"] {
+            tables[table] = [AndroidRow]()
+        }
+        tables["workout_setup_notes"] = [["exercise_key": key, "note": "Seat 5"]]
+        backup["tables"] = tables
+        let batch = try AndroidWorkoutImport.read(JSONSerialization.data(withJSONObject: backup))
+        var data = WorkoutData()
+        XCTAssertEqual(try batch.merge(into: &data, cardioCanStart: true).notes, 1)
+        XCTAssertEqual(data.savedSetupNotes?["chest_barbell_flat_bench_press:weight_reps"], "Seat 5")
+    }
 }
 
 extension AndroidWorkoutMigrationTests {

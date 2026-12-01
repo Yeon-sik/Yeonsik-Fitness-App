@@ -18,7 +18,7 @@ def package(assets, destination):
     def add(row, identifier, name, english, record_type):
         family = families[row["familyId"]]
         entry = {
-            "name": name, "englishName": english or "", "aliases": [], "legacyIDs": [],
+            "name": name, "englishName": english or "", "aliases": [], "legacyIDs": [], "setupVariants": [],
             "metadata": {"id": identifier, "canonicalName": name, "bodyPart": family["defaultUiPart"],
                          "primaryPart": row.get("primarySubPartNameKo") or "",
                          "equipment": row.get("equipmentNameKo") or "", "recordType": record_type,
@@ -37,11 +37,13 @@ def package(assets, destination):
                                                 row.get("presetNameEn"), row["legacyRecordType"])
         entry["aliases"].extend([row.get("nameKo"), row.get("nameEn"), *merge.get("aliases", [])])
         entry["legacyIDs"].append(row["legacyExerciseId"])
+        entry["setupVariants"].append([row["familyId"], row["canonicalVariantKey"]])
         legacy_ids[row["legacyExerciseId"]] = identifier
     for row in source["approvedPresets"]:
         if row["presetId"] not in entries:
             entry = add(row, row["presetId"], row["nameKo"], row.get("nameEn"), row["recordType"])
             entry["aliases"].extend(row.get("aliases", []))
+        entries[row["presetId"]]["setupVariants"].append([row["familyId"], row["canonicalVariantKey"]])
     for alias in source["searchPresetAliases"]:
         target = alias.get("targetPreset")
         entry = entries.get(target) or entries.get(legacy_ids.get(target))

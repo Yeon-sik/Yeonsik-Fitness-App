@@ -36,6 +36,7 @@ enum OrdinaryExerciseCatalog {
         let metadata: OrdinaryExerciseMetadata
         let aliases: [String]
         let legacyIDs: [String]
+        let setupVariants: [[String]]
         var searchText: String { ([englishName] + aliases).joined(separator: " ") }
     }
 
@@ -65,6 +66,23 @@ enum OrdinaryExerciseCatalog {
             matches.count == 1 ? matches[0].1 : nil
         }
     }()
+
+    private static let bySetupVariant: [[String]: String] = {
+        let pairs = entries.flatMap { entry in entry.setupVariants.map { ($0, entry.metadata.id) } }
+        return Dictionary(grouping: pairs, by: { $0.0 }).compactMapValues { matches in
+            let candidates = Set(matches.map { $0.1 })
+            return candidates.count == 1 ? candidates.first : nil
+        }
+    }()
+
+    static func setupNoteKey(_ parts: [String]) -> String? {
+        if parts.count == 3, parts[0] == "legacy" {
+            return (byID[parts[1]]?.id ?? parts[1]) + ":" + parts[2]
+        }
+        guard parts.count == 4, parts[0] == "variant",
+              let id = bySetupVariant[[parts[1], parts[2]]] else { return nil }
+        return id + ":" + parts[3]
+    }
 }
 
 struct WorkoutRoutine: Codable, Identifiable, Sendable {

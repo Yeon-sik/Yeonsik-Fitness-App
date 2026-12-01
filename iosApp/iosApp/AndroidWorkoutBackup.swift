@@ -135,7 +135,7 @@ extension AndroidWorkoutImport {
             guard let parts = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String] else {
                 throw WorkoutImportError("종목 설정 메모의 식별자를 읽지 못했습니다.")
             }
-            if let key = noteKeys[parts.joined(separator: "\u{1f}")] {
+            if let key = noteKeys[parts.joined(separator: "\u{1f}")] ?? OrdinaryExerciseCatalog.setupNoteKey(parts) {
                 batch.setupNotes[key] = try note.string("note") ?? ""
             }
         }
