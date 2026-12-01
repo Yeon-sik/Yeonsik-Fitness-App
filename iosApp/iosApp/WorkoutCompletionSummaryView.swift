@@ -26,7 +26,10 @@ struct WorkoutCompletionSummaryView: View {
         Task {
             do {
                 try await store.saveRoutine(WorkoutRoutine(name: name, exercises: workout.exercises.map {
-                    RoutineExercise(name: $0.name)
+                    let catalog = $0.catalog ?? $0.linkedCatalogID.flatMap { OrdinaryExerciseCatalog.byID[$0] }
+                    return RoutineExercise(name: catalog?.canonicalName ?? $0.name, catalog: catalog, manualRecordType: $0.manualRecordType,
+                                           sourceExerciseID: $0.sourceExerciseID, manualBodyPartID: $0.manualBodyPartID,
+                                           manualEquipmentID: $0.manualEquipmentID)
                 }))
                 message = "루틴을 저장했습니다."
             } catch { message = error.localizedDescription }
@@ -52,15 +55,15 @@ private struct SummaryController: UIViewControllerRepresentable {
         let recent = earlier.prefix(5).reversed().map { item in
             WorkoutVolumePoint(date: day.string(from: item.startedAt), label: item.title, volumeKg: item.volumeKg)
         }
-        let previous = earlier.first(where: { $0.routineID == workout.routineID }).map { item in
+        let previous = earlier.first(where: { workout.routineID != nil && $0.routineID == workout.routineID }).map { item in
             IosWorkoutSummaryKt.iosPreviousRoutine(date: day.string(from: item.startedAt), recordId: item.id.uuidString,
                                                   exercises: item.summaryExercises)
         }
         let snapshot = IosWorkoutSummaryKt.iosCompletedSnapshot(
-            id: workout.id.uuidString, routineId: workout.routineID.uuidString, title: workout.title,
+            id: workout.id.uuidString, routineId: workout.routineID?.uuidString, title: workout.title,
             startedAt: iso.string(from: workout.startedAt), completedAt: iso.string(from: finished),
             durationSeconds: Int32(clamping: max(0, Int(finished.timeIntervalSince(workout.startedAt)))),
-            exercises: workout.summaryExercises, recent: recent, previous: previous)
+            exercises: workout.summaryExercises, recent: recent, previous: previous, conditionNote: workout.sessionNote ?? "")
         return IosWorkoutSummaryKt.makeWorkoutSummaryViewController(session: snapshot,
             onExercise: { if let id = UUID(uuidString: $0) { onExercise(id) } },
             onRecords: onRecords, onSaveRoutine: onSaveRoutine)
@@ -69,21 +72,31 @@ private struct SummaryController: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
-private extension LoggedWorkout {
+extension LoggedWorkout {
     var summaryExercises: [WorkoutSessionExercise] {
         exercises.enumerated().map { order, exercise in
+            let linked = exercise.linkedCatalogID.flatMap { OrdinaryExerciseCatalog.byID[$0] }
+            let displayMetadata = exercise.catalog ?? linked
             let rows = exercise.sets.enumerated().map { index, set in
-                IosWorkoutSummaryKt.iosSummarySet(id: set.id.uuidString, index: Int32(index + 1),
+                IosWorkoutSummaryKt.iosSummarySet(id: set.id.uuidString, index: Int32(clamping: set.sourceIndex ?? (index + 1)),
                     weightKg: set.weightKg.map { KotlinDouble(value: $0) },
-                    inputWeight: set.inputWeight.map { KotlinDouble(value: $0) }, unit: set.unit.sharedUnit,
+                    inputWeight: set.inputWeight.map { KotlinDouble(value: $0) },
+                    unit: set.inputUnitMissing == true || set.inputWeight == nil ? nil : set.unit.sharedUnit,
                     reps: set.reps.map { KotlinInt(value: $0) }, rir: set.rir.map { KotlinInt(value: Int32(clamping: $0)) },
-                    completed: set.isCompleted)
+                    completed: set.isCompleted, duration: set.durationSeconds.map { KotlinInt(value: $0) },
+                    distance: set.distanceMeters.map { KotlinDouble(value: $0) }, rest: set.restSeconds.map { KotlinInt(value: $0) },
+                    assistedKg: set.assistedWeightKg.map { KotlinDouble(value: $0) },
+                    addedKg: set.addedWeightKg.map { KotlinDouble(value: $0) },
+                    loadState: exercise.loadState(for: set), setType: set.setTypeID, dropParent: set.dropParentSetID?.uuidString,
+                    storedVolumeKg: set.storedVolumeKg.map { KotlinDouble(value: $0) })
             }
             return IosWorkoutSummaryKt.iosSummaryExercise(id: exercise.id.uuidString,
-                exerciseId: exercise.catalog?.id ?? (exercise.routineExerciseID ?? exercise.id).uuidString,
+                exerciseId: displayMetadata?.id ?? exercise.sourceExerciseID ?? "manual",
                 order: Int32(order + 1), name: exercise.name,
-                bodyPart: exercise.catalog?.bodyPart, primaryPart: exercise.catalog?.primaryPart,
-                equipment: exercise.catalog?.equipment, sets: rows)
+                bodyPart: exercise.manualBodyPartID ?? displayMetadata?.bodyPart, primaryPart: displayMetadata?.primaryPart,
+                equipment: exercise.manualEquipmentID ?? displayMetadata?.equipment, recordType: exercise.recordTypeID, laterality: exercise.catalog?.laterality,
+                implementMultiplier: Int32(clamping: exercise.catalog?.implementMultiplier ?? 1),
+                groupId: exercise.groupID?.uuidString, groupType: exercise.groupTypeID, sets: rows)
         }
     }
 }

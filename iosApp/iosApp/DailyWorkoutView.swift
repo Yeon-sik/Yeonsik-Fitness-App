@@ -5,6 +5,7 @@ import YeonsikShared
 
 struct DailyWorkoutView: UIViewControllerRepresentable {
     let history: [LoggedWorkout]
+    var cardio: [CardioLog] = []
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(close: { dismiss() }) }
@@ -16,20 +17,27 @@ struct DailyWorkoutView: UIViewControllerRepresentable {
         formatter.dateFormat = "yyyy-MM-dd"
         let workouts = history.compactMap { workout -> DailyWorkoutSource? in
             guard let end = workout.completedAt else { return nil }
-            let exercises = workout.exercises.map { exercise in
-                DailyWorkoutExercise(name: exercise.name, sets: exercise.sets.filter(\.isCompleted).map { set in
-                    IosDailyWorkoutHostKt.makeIosWorkoutSet(id: set.id.uuidString.lowercased(), weightKg: set.weightKg ?? .nan,
-                        reps: set.reps ?? 0, rir: Int32(set.rir ?? -1), inputLoad: set.inputWeight ?? .nan, unit: set.unit.rawValue)
-                }, id: exercise.id.uuidString.lowercased())
+            let summary = workout.summaryExercises
+            let exercises = summary.map { exercise in
+                DailyWorkoutExercise(name: exercise.name, sets: exercise.completedSets.map { set in
+                    DailyWorkoutKt.recordedDailySet(set: set, id: set.id.lowercased())
+                }, id: exercise.id.lowercased())
             }
             return IosDailyWorkoutHostKt.makeIosFitnessWorkout(
                 id: workout.id.uuidString, title: workout.title,
                 startMillis: workout.startedAt.milliseconds, endMillis: end.milliseconds, exercises: exercises,
-                volumeKg: workout.volumeKg
+                volumeKg: summary.reduce(0) { $0 + $1.totalVolumeKg }
             )
         }
+        let cardioSources = cardio.map { record in
+            IosCardioHostKt.iosDailyCardio(id: record.id.uuidString.lowercased(), title: record.title,
+                typeId: record.activityID ?? "", startMillis: record.knownStartTime == false ? -1 : record.startedAt.cardioMillis,
+                endMillis: record.finishedAt?.cardioMillis ?? -1,
+                durationSeconds: record.durationMillis.map { Int32(clamping: $0 / 1000) } ?? -1,
+                distance: record.recordedMeters ?? .nan, bpm: record.averageBpm ?? .nan)
+        }
         let controller = IosDailyWorkoutHostKt.makeDailyWorkoutViewController(
-            initialDate: formatter.string(from: Date()), workouts: workouts, platform: context.coordinator
+            initialDate: formatter.string(from: Date()), workouts: workouts + cardioSources, platform: context.coordinator
         )
         context.coordinator.host = controller
         return controller
