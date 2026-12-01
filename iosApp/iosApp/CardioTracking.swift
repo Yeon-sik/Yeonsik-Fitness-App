@@ -380,7 +380,7 @@ actor CardioDatabase {
 enum CardioEdit { case pause, resume, bpm(Double?), finish(Double?, Double?), discard }
 
 @MainActor
-final class CardioTracker: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class CardioTracker: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var records = CardioRecords(active: nil, history: [])
     @Published private(set) var ready = false
     @Published private(set) var working = false

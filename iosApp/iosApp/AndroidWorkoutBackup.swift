@@ -89,7 +89,7 @@ extension AndroidWorkoutImport {
                 let occurrence = try row.required("id")
                 return try ordered(setsByExercise[occurrence] ?? [], keys: ["set_index"], required: true)
             }
-            normalized["exercises"] = try rows.enumerated().map { offset, row -> AndroidRow in
+            normalized["exercises"] = rows.enumerated().map { offset, row -> AndroidRow in
                 var current = row.renaming(["id": "occurrenceID", "exercise_id": "storageExerciseId", "preset_id": "presetId",
                     "exercise_name_snapshot": "nameSnapshot", "record_type": "recordType", "ui_part": "defaultUiPart",
                     "equipment_snapshot": "equipmentSnapshot", "order_index": "orderIndex"])

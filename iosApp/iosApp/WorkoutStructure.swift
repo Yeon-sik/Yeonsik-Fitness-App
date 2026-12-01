@@ -291,6 +291,6 @@ struct WorkoutRestBanner: View {
     @MainActor private func stop(_ deadline: Date) async {
         guard store.data?.inProgress?.id == workoutID, store.data?.inProgress?.restEndsAt == deadline else { return }
         do { try await store.stopRest(workoutID: workoutID, deadline: deadline); error = nil; expanded = false }
-        catch { error = error.localizedDescription }
+        catch { self.error = error.localizedDescription }
     }
 }
