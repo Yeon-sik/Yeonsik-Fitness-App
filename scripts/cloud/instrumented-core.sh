@@ -68,6 +68,12 @@ mkdir -p "$core_results" "$core_reports"
 failed=()
 for class in "${classes[@]}"; do
   echo "::group::$class"
+  # A cold-boot Pixel Launcher ANR can keep its system dialog above every test activity.
+  focus=$("$adb" -s "$serial" shell dumpsys window displays | sed -n '/mCurrentFocus=/p')
+  if [[ $focus == *" Application Not Responding: com.google.android.apps.nexuslauncher}"* ]]; then
+    echo "Stopping the unresponsive emulator launcher before $class ($focus)."
+    "$adb" -s "$serial" shell am force-stop --user current com.google.android.apps.nexuslauncher
+  fi
   "$adb" -s "$serial" logcat -c || true
   # Never let a class that produced no results inherit the previous class's reports.
   rm -rf "${results:?}/connected" app/build/reports/androidTests/connected
