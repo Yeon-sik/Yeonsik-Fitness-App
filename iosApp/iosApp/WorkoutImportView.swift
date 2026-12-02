@@ -68,12 +68,7 @@ struct WorkoutImportView: View {
             defer { reading = false }
             do {
                 let candidate = try await Task.detached(priority: .userInitiated) {
-                    let accessed = url.startAccessingSecurityScopedResource()
-                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    let handle = try FileHandle(forReadingFrom: url)
-                    defer { try? handle.close() }
-                    let raw = try handle.read(upToCount: AndroidWorkoutImport.maxBytes + 1) ?? Data()
-                    return try AndroidWorkoutImport.read(raw)
+                    try AndroidWorkoutImport.readFile(url)
                 }.value
                 preview = try store.preview(candidate)
                 batch = candidate

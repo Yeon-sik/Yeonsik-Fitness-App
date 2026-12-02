@@ -8,6 +8,23 @@ final class AndroidWorkoutMigrationTests: XCTestCase {
         return try Data(contentsOf: url)
     }
 
+    func testFileImportReadsMultipleChunksAndRejectsOversizedBackup() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var document = Data(repeating: 0x20, count: 300 * 1024)
+        document.append(try fixture("android-workout-backup"))
+        try document.write(to: url)
+        let batch = try AndroidWorkoutImport.readFile(url)
+        XCTAssertEqual(batch.workouts.map(\.title), ["Android Transfer Strength"])
+
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(AndroidWorkoutImport.maxBytes) + 1)
+        try handle.close()
+        XCTAssertThrowsError(try AndroidWorkoutImport.readFile(url)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("32 MiB"), error.localizedDescription)
+        }
+    }
+
     func testRoomExportSurvivesInstallStoreReopenAndRepeatedImport() async throws {
         for name in ["android-workout-transfer-v2", "android-workout-backup"] {
             let raw = try fixture(name)

@@ -129,6 +129,28 @@ enum AndroidWorkoutImport {
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }
 
+    static func readFile(_ url: URL) throws -> WorkoutImportBatch {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var contents: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { readable in
+            contents = Result {
+                let handle = try FileHandle(forReadingFrom: readable)
+                defer { try? handle.close() }
+                var bytes = Data()
+                while bytes.count <= maxBytes {
+                    let remaining = min(256 * 1024, maxBytes + 1 - bytes.count)
+                    guard let chunk = try handle.read(upToCount: remaining), !chunk.isEmpty else { break }
+                    bytes.append(chunk)
+                }
+                return bytes
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try read(contents.get())
+    }
+
     static func read(_ data: Data) throws -> WorkoutImportBatch {
         guard data.count <= maxBytes else { throw WorkoutImportError("32 MiB 이하의 Android JSON 파일을 선택해 주세요.") }
         guard let root = try JSONSerialization.jsonObject(with: data) as? AndroidRow else {
