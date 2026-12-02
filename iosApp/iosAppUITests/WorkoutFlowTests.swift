@@ -16,7 +16,7 @@ final class WorkoutFlowTests: XCTestCase {
 
         func pickBackup() {
             tap(app.buttons["pick-workout-file"])
-            let file = app.descendants(matching: .any)
+            let file = app.cells
                 .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "AndroidWorkoutFixture")).firstMatch
             if !file.waitForExistence(timeout: 2) {
                 let browse = app.tabBars.buttons["Browse"]
@@ -32,9 +32,19 @@ final class WorkoutFlowTests: XCTestCase {
                 if !file.exists && !folder.exists { tap(local) }
                 if !file.exists { tap(folder) }
             }
-            tap(file)
+            XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
+            // In the Files icon view the cell also covers whitespace and metadata below the thumbnail.
+            let thumbnail = file.images.firstMatch
+            if thumbnail.exists {
+                thumbnail.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else {
+                file.tap()
+            }
             let open = app.buttons["Open"]
             if open.waitForExistence(timeout: 2), open.isEnabled { open.tap() }
+            if file.exists && file.isHittable && !app.buttons["confirm-workout-import"].exists {
+                file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)).doubleTap()
+            }
             tap(app.buttons["confirm-workout-import"])
         }
 
@@ -213,9 +223,8 @@ final class WorkoutFlowTests: XCTestCase {
             let preview = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", value)).firstMatch
             XCTAssertTrue(preview.waitForExistence(timeout: 10))
         }
-        func complete(_ index: Int) {
-            let boxes = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-"))
-            tapEnabled(boxes.element(boundBy: index))
+        func completion(_ number: Int) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "complete-set-", "\(number)세트 완료")).firstMatch
         }
         app.launch()
         openStrength()
@@ -245,24 +254,38 @@ final class WorkoutFlowTests: XCTestCase {
         writeNote("workout-setup-note", title: "기구 설정/메모", value: "Seat 4")
         writeNote("workout-condition-note", title: "오늘 컨디션", value: "Training day")
         tap(app.buttons["닫기"])
-        complete(0)
+        let root = completion(1)
+        let child = completion(2)
+        XCTAssertTrue(root.waitForExistence(timeout: 15))
+        let rootID = root.identifier
+        let childID = child.identifier
+        tapEnabled(root)
+        assertSelected(root)
         XCTAssertTrue(app.navigationBars[first].exists)
         XCTAssertFalse(app.buttons["건너뛰기"].exists)
-        complete(1)
-        XCTAssertTrue(app.navigationBars[second].waitForExistence(timeout: 15))
+        tapEnabled(child)
+        XCTAssertTrue(app.navigationBars[second].waitForExistence(timeout: 15), app.debugDescription)
+        let partnerSet = completion(1)
+        XCTAssertTrue(partnerSet.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(partnerSet.identifier, rootID)
         tap(app.buttons["운동 설정"])
         let rest = app.textFields["운동 휴식 시간"]
         enterBodyWeight("600", into: rest, in: app, replacing: "90")
         tap(app.buttons["입력 저장"])
+        waitUntilGone(app.keyboards.firstMatch)
+        assertFieldValue("600", in: rest)
         tapEnabled(app.buttons["닫기"])
-        complete(0)
-        XCTAssertTrue(app.navigationBars[first].waitForExistence(timeout: 15))
+        tapEnabled(partnerSet)
+        XCTAssertTrue(app.navigationBars[first].waitForExistence(timeout: 15), app.debugDescription)
+        assertSelected(app.buttons[rootID])
+        assertSelected(app.buttons[childID])
         XCTAssertTrue(app.buttons["건너뛰기"].waitForExistence(timeout: 15))
         app.terminate()
         app.launch()
         tap(app.tabBars.buttons["피트니스"])
         tap(node("resume-workout"))
         tapEnabled(app.buttons["건너뛰기"])
+        waitUntilGone(app.buttons["건너뛰기"])
         tap(node("exercise-" + first))
         tap(app.buttons["운동 설정"])
         XCTAssertTrue(node("structure-add-drop-1").waitForExistence(timeout: 10))
@@ -293,11 +316,12 @@ final class WorkoutFlowTests: XCTestCase {
         tap(app.buttons["운동 삭제"])
         XCTAssertTrue(app.buttons["무산소 운동"].waitForExistence(timeout: 15))
         app.terminate()
-        recordPastManualExercise(in: app)
     }
 
     @MainActor
-    private func recordPastManualExercise(in app: XCUIApplication) {
+    func testPastManualExerciseSurvivesRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         let name = "StructurePastManual"
         app.launch()
         tap(app.tabBars.buttons["피트니스"])

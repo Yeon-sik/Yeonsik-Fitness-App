@@ -28,6 +28,7 @@
 		A11A0001000000000000002A /* CardioWorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A0002000000000000002A /* CardioWorkoutView.swift */; };
 		A11A0001000000000000002B /* CardioRecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A0002000000000000002B /* CardioRecordingTests.swift */; };
 		A11A0001000000000000002C /* AndroidWorkoutMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A0002000000000000002C /* AndroidWorkoutMigrationTests.swift */; };
+		A11A0001000000000000002D /* WorkoutStructureStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A0002000000000000002D /* WorkoutStructureStoreTests.swift */; };
 		A11A00410000000000000001 = {isa = PBXBuildFile; fileRef = A11A00420000000000000001 /* Fixtures */; };
 /* End PBXBuildFile section */
 
@@ -67,6 +68,7 @@
 		A11A0002000000000000002A /* CardioWorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioWorkoutView.swift; sourceTree = "<group>"; };
 		A11A0002000000000000002B /* CardioRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioRecordingTests.swift; sourceTree = "<group>"; };
 		A11A0002000000000000002C /* AndroidWorkoutMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidWorkoutMigrationTests.swift; sourceTree = "<group>"; };
+		A11A0002000000000000002D /* WorkoutStructureStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutStructureStoreTests.swift; sourceTree = "<group>"; };
 		A11A00420000000000000001 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = "<group>"; };
 		A11A00420000000000000002 /* YeonsikIosProofTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = YeonsikIosProofTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -144,7 +146,7 @@
 			path = iosAppUITests;
 			sourceTree = "<group>";
 		};
-		A11A00440000000000000001 /* iosAppTests */ = {isa = PBXGroup; children = (A11A0002000000000000002C, A11A00420000000000000001,); path = iosAppTests; sourceTree = "<group>"; };
+		A11A00440000000000000001 /* iosAppTests */ = {isa = PBXGroup; children = (A11A0002000000000000002C, A11A0002000000000000002D, A11A00420000000000000001,); path = iosAppTests; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -268,7 +270,7 @@
 			files = (A11A00010000000000000007 /* WorkoutFlowTests.swift in Sources */, A11A0001000000000000002B /* CardioRecordingTests.swift in Sources */,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A11A00470000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A11A0001000000000000002C,); runOnlyForDeploymentPostprocessing = 0; };
+		A11A00470000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A11A0001000000000000002C, A11A0001000000000000002D,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */

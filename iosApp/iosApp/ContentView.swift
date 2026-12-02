@@ -518,8 +518,7 @@ private struct ActiveWorkoutView: View {
     @State private var confirmingDiscard = false
     @State private var catalogTask: SessionCatalogTask?
     @State private var manualEntry = false
-    @State private var selected: UUID?
-    @State private var showingOptions = false
+    @State private var openedExerciseID: UUID?
     @State private var removing: LoggedExercise?
     @State private var error: String?
     let leaveWorkout: (UUID?) -> Void
@@ -534,7 +533,7 @@ private struct ActiveWorkoutView: View {
         List {
             WorkoutRestBanner(workoutID: workout.id)
             ForEach(workout.exercises) { exercise in
-                Button { selected = exercise.id } label: {
+                Button { openedExerciseID = exercise.id } label: {
                     LabeledContent(exercise.name) {
                         Text("\(exercise.sets.filter(\.isCompleted).count)/\(exercise.sets.count)세트")
                     }
@@ -556,26 +555,9 @@ private struct ActiveWorkoutView: View {
             }
         }
         .navigationTitle(workout.title)
-        .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-            if let exercise = workout.exercises.first(where: { $0.id == selected }) {
-                ExerciseSetEditor(workoutID: workout.id, exerciseID: exercise.id, host: editors.host(for: exercise.id))
-                    .id(exercise.id)
-                    .navigationTitle(exercise.name)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .safeAreaInset(edge: .bottom) { WorkoutRestBanner(workoutID: workout.id) }
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("운동 설정") { showingOptions = true }
-                        }
-                    }
-                    .sheet(isPresented: $showingOptions) {
-                        WorkoutExerciseOptions(workoutID: workout.id, exerciseID: exercise.id)
-                    }
-            }
-        }
-        .onChange(of: store.latestSetAdvance) { event in
-            if let event, event.workoutID == workout.id, selected == event.fromExerciseID {
-                selected = event.toExerciseID
+        .navigationDestination(isPresented: Binding(get: { openedExerciseID != nil }, set: { if !$0 { openedExerciseID = nil } })) {
+            if let openedExerciseID {
+                ActiveExerciseDestination(workoutID: workout.id, exerciseID: openedExerciseID, editors: editors)
             }
         }
         .sheet(item: $catalogTask) { task in
@@ -641,6 +623,47 @@ private final class ExerciseEditorSessions: ObservableObject {
         let editor = IosSetEditorHost(decimalSeparator: Locale.current.decimalSeparator ?? ".")
         editors[id] = editor
         return editor
+    }
+}
+
+/// A group advances inside the visible editor; Back always returns to the session's exercise list.
+private struct ActiveExerciseDestination: View {
+    @EnvironmentObject private var store: WorkoutStore
+    @State private var exerciseID: UUID
+    @State private var showingOptions = false
+    let workoutID: UUID
+    let editors: ExerciseEditorSessions
+
+    init(workoutID: UUID, exerciseID: UUID, editors: ExerciseEditorSessions) {
+        self.workoutID = workoutID
+        self.editors = editors
+        _exerciseID = State(initialValue: exerciseID)
+    }
+
+    var body: some View {
+        Group {
+            if let workout = store.data?.inProgress, workout.id == workoutID,
+               let exercise = workout.exercises.first(where: { $0.id == exerciseID }) {
+                ExerciseSetEditor(workoutID: workoutID, exerciseID: exerciseID, host: editors.host(for: exerciseID))
+                    .id(exerciseID)
+                    .navigationTitle(exercise.name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .safeAreaInset(edge: .bottom) { WorkoutRestBanner(workoutID: workoutID) }
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("운동 설정") { showingOptions = true }
+                        }
+                    }
+                    .sheet(isPresented: $showingOptions) {
+                        WorkoutExerciseOptions(workoutID: workoutID, exerciseID: exerciseID)
+                    }
+            }
+        }
+        .onChange(of: store.latestSetAdvance) { event in
+            if let event, event.workoutID == workoutID, event.fromExerciseID == exerciseID {
+                exerciseID = event.toExerciseID
+            }
+        }
     }
 }
 

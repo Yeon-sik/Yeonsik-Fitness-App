@@ -51,6 +51,7 @@ run_tests() {
 catalog_case='YeonsikIosProofUITests/WorkoutFlowTests/testCatalogAppendPreservesCompletedWorkout'
 typed_case='YeonsikIosProofUITests/WorkoutFlowTests/testTimedAndAssistedSetsSurviveRelaunch'
 structure_case='YeonsikIosProofUITests/WorkoutFlowTests/testDropGroupsNotesAndRestSurviveRelaunch'
+past_case='YeonsikIosProofUITests/WorkoutFlowTests/testPastManualExerciseSurvivesRelaunch'
 cardio_case='YeonsikIosProofUITests/CardioRecordingTests'
 import_case='YeonsikIosProofUITests/WorkoutFlowTests/testImportAndroidBackupThroughFilesAndReopenHistory'
 records_path() {
@@ -79,6 +80,7 @@ run_feature() {
             selector="$import_case" ;;
         typed) selector="$typed_case" ;;
         structure) selector="$structure_case" ;;
+        past) selector="$past_case" ;;
         cardio) selector="$cardio_case" ;;
         *) echo "Unknown simulator test phase: $phase" >&2; return 2 ;;
     esac
@@ -108,7 +110,7 @@ PY
             echo 'Verified the Android set identities, original iPhone history and byte-for-byte preservation after reinstall.'
             ;;
         typed) python3 scripts/ios/check-typed-workout.py "$(records_path FitnessWorkout/workouts.json)" ;;
-        structure) python3 scripts/ios/check-structured-workout.py "$(records_path FitnessWorkout/workouts.json)" ;;
+        structure|past) python3 scripts/ios/check-structured-workout.py "$phase" "$(records_path FitnessWorkout/workouts.json)" ;;
         cardio) python3 scripts/ios/verify-cardio-recordings.py "$(records_path FitnessCardio/cardio.sqlite)" ;;
     esac
 }
@@ -120,7 +122,7 @@ if [[ "$phase" != baseline && "$phase" != all ]]; then
 fi
 
 run_tests workout "-skip-testing:$rename_case" "-skip-testing:$catalog_case" "-skip-testing:$typed_case" \
-    "-skip-testing:$structure_case" "-skip-testing:$cardio_case" "-skip-testing:$import_case" test
+    "-skip-testing:$structure_case" "-skip-testing:$past_case" "-skip-testing:$cardio_case" "-skip-testing:$import_case" test
 
 # Xcode can shut down the simulator after testing. Container lookup requires it to be booted.
 xcrun simctl bootstatus "$simulator" -b
@@ -212,7 +214,7 @@ PY
 cp "$(records_path FitnessWorkout/workouts.json)" "$checkpoint"
 [[ "$phase" == baseline ]] && exit 0
 failed=()
-for feature in import typed structure cardio; do
+for feature in import typed structure past cardio; do
     run_feature "$feature" || failed+=("$feature")
 done
 if (( ${#failed[@]} )); then echo "Failed simulator tests: ${failed[*]}" >&2; exit 1; fi

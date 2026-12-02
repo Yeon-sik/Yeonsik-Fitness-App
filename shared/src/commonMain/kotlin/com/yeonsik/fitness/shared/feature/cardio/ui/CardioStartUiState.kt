@@ -29,4 +29,3 @@ data class CardioStartUiState(
         environment = if (type.supportsOutdoorGps) null else CardioEnvironment.INDOOR
     )
 }
-

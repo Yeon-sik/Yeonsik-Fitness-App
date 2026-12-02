@@ -243,9 +243,13 @@ jobs:
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         run: bash scripts/ios/test-workout-simulator.sh typed
 
-      - name: Record drop groups, notes, rest and a past workout
+      - name: Record drop groups, notes and rest
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         run: bash scripts/ios/test-workout-simulator.sh structure
+
+      - name: Backfill a past workout with a manually entered exercise
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: bash scripts/ios/test-workout-simulator.sh past
 
       - name: Record and reopen indoor and outdoor cardio
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}

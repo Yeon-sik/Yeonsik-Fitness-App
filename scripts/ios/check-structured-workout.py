@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
-def check(data):
+def check_structure(data):
     workout = next(item for item in data["history"] if item["title"].startswith("StructureLab-"))
     assert workout["sessionNote"] == "Training day" and workout.get("restEndsAt") is None
     first, partner = workout["exercises"]
@@ -17,6 +17,9 @@ def check(data):
     assert root["isCompleted"] and child["isCompleted"] and partner["sets"][0]["isCompleted"]
     assert partner["restSeconds"] == 600
     assert any(value == "Seat 4" for value in data["savedSetupNotes"].values())
+
+
+def check_past(data):
     past = next(item for item in data["history"] if any(row["name"] == "StructurePastManual" for row in item["exercises"]))
     day = past["manualDay"]
     epoch = datetime(2001, 1, 1, tzinfo=timezone.utc)  # Foundation Codable Date reference
@@ -29,4 +32,5 @@ def check(data):
 
 
 if __name__ == "__main__":
-    check(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+    checks = {"structure": check_structure, "past": check_past}
+    checks[sys.argv[1]](json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")))
