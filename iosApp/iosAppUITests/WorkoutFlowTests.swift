@@ -85,8 +85,20 @@ final class WorkoutFlowTests: XCTestCase {
         tap(app.buttons["save-routine"])
         let routine = app.descendants(matching: .any).matching(identifier: "routine-" + name).firstMatch
         photo("strength", routine)
+        let quick = app.buttons["새 루틴 만들기"]
+        for _ in 0..<4 where !quick.isHittable { app.swipeUp() }
+        tap(quick)
+        let quickName = app.textFields["quick-routine-name"]
+        for _ in 0..<4 where !quickName.isHittable { app.swipeUp() }
+        photo("quick-routine", quickName)
+        for _ in 0..<4 where !routine.isHittable { app.swipeDown() }
         tap(routine)
         photo("routine", app.buttons["start-workout"])
+        tap(app.buttons["routine-management"])
+        tap(app.buttons["이름 변경"])
+        let cancel = bodyControl(app, identifier: "routine-rename-cancel", label: "취소")
+        photo("rename", cancel)
+        tap(cancel)
         tap(app.buttons["start-workout"])
         let occurrence = app.buttons["exercise-" + exercise]
         photo("active-strength", occurrence)
@@ -118,6 +130,14 @@ final class WorkoutFlowTests: XCTestCase {
         photo("records", history)
         tap(history)
         photo("strength-history-detail", app.navigationBars[name])
+        tap(app.tabBars.buttons["피트니스"])
+        tap(app.buttons["무산소 운동"])
+        let expand = app.buttons["새 루틴 만들기"]
+        if expand.exists { tap(expand) }
+        enter("QuickRoutine", into: app.textFields["quick-routine-name"])
+        tap(app.buttons["quick-routine-save"])
+        let saved = app.descendants(matching: .any)["routine-QuickRoutine"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
         app.terminate()
     }
 

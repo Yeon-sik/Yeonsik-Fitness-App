@@ -93,6 +93,8 @@ private struct WorkoutTabs: View {
     @State private var recordsPath: [UUID] = []
     @State private var rootVisits: [String: Int] = [:]
     @State private var creatingRoutine = false
+    @State private var expandingRoutine = false
+    @State private var newRoutineName = ""
     @State private var enteringPastWorkout = false
     @State private var strengthError: String?
     @State private var homeWeight = false
@@ -292,8 +294,35 @@ private struct WorkoutTabs: View {
                 .accessibilityIdentifier("start-free-workout")
                 .disabled(store.isWorking)
                 Divider()
-                Button("새 루틴 만들기") { creatingRoutine = true }
-                    .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color.accentColor)
+                Button { expandingRoutine.toggle() } label: {
+                    Text(expandingRoutine ? "새 루틴 만들기 닫기" : "새 루틴 만들기")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .foregroundStyle(Color.accentColor)
+                }
+                .disabled(store.isWorking)
+                if expandingRoutine {
+                    TextField("새 루틴 이름", text: $newRoutineName)
+                        .padding(16)
+                        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityIdentifier("quick-routine-name")
+                        .disabled(store.isWorking)
+                    Button {
+                        Task {
+                            do {
+                                try await store.saveRoutine(WorkoutRoutine(name: newRoutineName, exercises: []))
+                                newRoutineName = ""
+                                expandingRoutine = false
+                            } catch { strengthError = error.localizedDescription }
+                        }
+                    } label: {
+                        Text("루틴 만들기").frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Color.fitnessAction, in: RoundedRectangle(cornerRadius: 14))
+                            .foregroundStyle(Color.fitnessOnAction)
+                    }
+                    .disabled(store.isWorking || newRoutineName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("quick-routine-save")
+                }
                 Button {
                     if cardio.records.active != nil { path.append(.cardio) }
                     else if store.data?.inProgress != nil { path.append(.active) }
@@ -307,7 +336,7 @@ private struct WorkoutTabs: View {
             .padding(20)
         }
         .background(Color.fitnessBackground)
-        .navigationTitle("무산소 운동")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -734,16 +763,26 @@ private struct ActiveWorkoutView: View {
             }
         } message: { _ in Text("이 종목의 세트 기록도 현재 세션에서 함께 삭제됩니다.") }
         .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button("운동 취소", role: .destructive) { confirmingDiscard = true }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HStack(spacing: 8) {
+                    Button(role: .destructive) { confirmingDiscard = true } label: {
+                        Image(systemName: "xmark.circle").frame(minWidth: 44, minHeight: 44)
+                    }
                     .foregroundStyle(.red)
                     .accessibilityLabel("진행 중 운동 삭제")
                     .disabled(store.isWorking)
-                Button("종목 추가") { catalogTask = .add }
-                Button("완료") { endWorkout(id: workout.id, completed: true) }
+                    Button { catalogTask = .add } label: {
+                        Text("종목 추가").frame(minHeight: 44)
+                    }
+                    Button { endWorkout(id: workout.id, completed: true) } label: {
+                        Text("완료").bold().frame(minWidth: 44, minHeight: 44)
+                    }
                     .disabled(store.isWorking || workout.setCount == 0)
                     .accessibilityLabel("운동 완료")
                     .accessibilityIdentifier("finish-workout")
+                }
+                .font(.subheadline)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .confirmationDialog("진행 중 운동을 삭제할까요?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
@@ -1040,12 +1079,21 @@ private struct RecordCalendar: View {
                 Text("체중")
             }
             .font(.caption)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
-                ForEach(["월", "화", "수", "목", "금", "토", "일"], id: \.self) { label in
-                    Text(label).foregroundStyle(Color.fitnessMuted).font(.caption).frame(minHeight: 32)
+            // Measure every week together. A lazy grid inside the self-sizing List row
+            // repeatedly invalidates UICollectionView's visible-cell layout on iOS 26.
+            VStack(spacing: 4) {
+                HStack(spacing: 2) {
+                    ForEach(["월", "화", "수", "목", "금", "토", "일"], id: \.self) { label in
+                        Text(label).foregroundStyle(Color.fitnessMuted).font(.caption)
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
                 }
-                ForEach(month.days) { day in
-                    dayButton(day)
+                ForEach(0..<(month.days.count / 7), id: \.self) { week in
+                    HStack(spacing: 2) {
+                        ForEach(month.days[(week * 7)..<(week * 7 + 7)]) { day in
+                            dayButton(day)
+                        }
+                    }
                 }
             }
         }
@@ -1131,6 +1179,7 @@ private struct WorkoutHistoryView: View {
             RecordCalendar(month: month, workoutDays: Set(grouped.keys), weightDays: weightDays,
                 selectedCount: selected.count, select: { date = $0 }, openDay: { showDay = true },
                 openDaily: { showDailyWorkout = true })
+                .fixedSize(horizontal: false, vertical: true)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

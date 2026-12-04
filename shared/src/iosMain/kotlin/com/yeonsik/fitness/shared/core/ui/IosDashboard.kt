@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
-import com.yeonsik.fitness.shared.feature.body.ui.rememberWeightDays
+import com.yeonsik.fitness.shared.feature.body.ui.rememberWeightToday
 import com.yeonsik.fitness.shared.feature.settings.IosDisplaySettings
 import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitness.shared.feature.workout.ui.WorkoutDisplayNumbers
@@ -46,8 +46,6 @@ class IosDashboard(initial: DashboardSnapshot) {
 
     fun controller(home: Boolean, navigate: (String) -> Unit): UIViewController = ComposeUIViewController {
         IosFitnessTheme {
-            val days = rememberWeightDays(state.day, state.day)
-            val weight = days?.contains(state.day)
             val volume = WorkoutDisplayNumbers.withUnit(state.volumeKg, IosDisplaySettings.unit)
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(
@@ -55,7 +53,9 @@ class IosDashboard(initial: DashboardSnapshot) {
                     verticalArrangement = Arrangement.spacedBy(FitnessSpacing.gap)
                 ) {
                     if (home) {
-                        TodayDashboard(state, weight, volume, navigate)
+                        var retry by remember { mutableIntStateOf(0) }
+                        val weight = rememberWeightToday(state.day, retry)
+                        TodayDashboard(state, weight, volume, navigate) { retry++ }
                     } else {
                         FitnessDashboard(state, volume, navigate)
                     }
@@ -67,7 +67,8 @@ class IosDashboard(initial: DashboardSnapshot) {
 
 @Composable
 private fun TodayDashboard(
-    state: DashboardSnapshot, weight: Boolean?, volume: String, navigate: (String) -> Unit
+    state: DashboardSnapshot, weight: Result<Boolean>?, volume: String, navigate: (String) -> Unit,
+    retry: () -> Unit
 ) {
     val done = state.completed > 0
     val active = state.strengthTitle != null || state.activeCardio
@@ -76,22 +77,26 @@ private fun TodayDashboard(
         done -> "완료"
         else -> "아직"
     }
-    val weightValue = when (weight) {
-        true -> "완료"
-        false -> "아직"
-        null -> "확인 중"
+    val weightValue = when {
+        weight == null -> "확인 중"
+        weight.isFailure -> "확인 실패"
+        weight.getOrNull() == true -> "완료"
+        else -> "아직"
     }
     val status = HomeTodayHeroStatus(
         listOf(
             HomeHeroDomainStatus("workout", "운동", workout,
                 if (state.sets > 0) volume else if (done) "${state.completed}건" else null, done, workout),
-            HomeHeroDomainStatus("body", "체중", weightValue, null, weight == true, weightValue)
+            HomeHeroDomainStatus("body", "체중", weightValue, null, weight?.getOrNull() == true, weightValue)
         ), active
     )
-    Spacer(Modifier.height(4.dp))
+    Spacer(Modifier.height(12.dp))
     Text("오늘 상태", style = MaterialTheme.typography.titleLarge)
     Surface(shape = FitnessShape.hero, color = MaterialTheme.colorScheme.primary) {
         HomeHeroContent(status)
+    }
+    if (weight?.isFailure == true) {
+        TextButton(retry) { Text("체중 기록 다시 불러오기") }
     }
     if (active) {
         Button({ navigate(if (state.activeCardio) "cardio" else "resume") }, Modifier.fillMaxWidth()) {
@@ -133,6 +138,7 @@ private fun Modifier.entry(id: String, label: String, open: () -> Unit) = clearA
 private fun FitnessDashboard(state: DashboardSnapshot, volume: String, navigate: (String) -> Unit) {
     Text("피트니스", style = MaterialTheme.typography.headlineLarge)
     Text(state.day, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(1.dp))
     WorkoutOverviewHeading("운동 기록")
     OutlinedButton({ navigate("daily") }, Modifier.fillMaxWidth()) { Text("하루 운동 기록·건강 데이터") }
     state.strengthTitle?.let { title ->
@@ -161,4 +167,3 @@ private fun TodayRecords(state: DashboardSnapshot, volume: String, open: () -> U
         }
     }
 }
-
