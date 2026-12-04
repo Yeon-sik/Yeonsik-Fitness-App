@@ -5,17 +5,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -36,7 +33,6 @@ import com.yeonsik.fitness.shared.feature.workout.model.MassUnit
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -93,7 +89,8 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, initialDate: 
     val service = remember { BodyMetricsApplicationService(IosBodyMetricsRepository(), account.ownerId) }
     val scope = rememberCoroutineScope()
     val editor = remember { BodyMetricsEditorController(service, scope) }
-    val snackbar = remember { SnackbarHostState() }
+    val editorState by editor.state.collectAsState()
+    var notice by remember { mutableStateOf<String?>(null) }
     var records by remember { mutableStateOf<List<BodyReadEntry>?>(null) }
     var readError by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
@@ -117,15 +114,16 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, initialDate: 
         }
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+    if (editorState !is BodyMetricsEditorState.Ready) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(insets),
+            Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Text("체중 기록", style = MaterialTheme.typography.headlineLarge)
             }
+            notice?.let { message -> item { Text(message) } }
             item {
                 OutlinedButton(
                     onClick = ::openDateEditor,
@@ -162,7 +160,7 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, initialDate: 
             revision++
             if (directEntry) onClose()
         },
-        notify = { message -> scope.launch { snackbar.showSnackbar(message) } },
+        notify = { message -> notice = message },
         onCancel = { if (directEntry) onClose() }
     )
 }
