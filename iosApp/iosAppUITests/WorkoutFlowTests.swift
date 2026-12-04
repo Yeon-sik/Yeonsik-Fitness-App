@@ -57,7 +57,9 @@ final class WorkoutFlowTests: XCTestCase {
         photo("sample-records", app.buttons["records-open-day"])
         tap(app.buttons["records-open-day"])
         photo("sample-day", app.buttons["memo-meal-meal"])
-        tap(app.buttons["memo-meal-meal"])
+        let meals = app.buttons.matching(identifier: "memo-meal-meal").allElementsBoundByIndex
+        guard let visible = meals.last(where: { $0.isHittable }) else { XCTFail("No visible meal button"); return }
+        visible.tap()
         photo("sample-meal", app.staticTexts["추정 영양 정보"])
         tap(app.buttons["memo-meal-close"])
         tap(app.buttons["닫기"])
