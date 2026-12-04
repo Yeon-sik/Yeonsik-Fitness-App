@@ -106,17 +106,20 @@ final class WorkoutFlowTests: XCTestCase {
         let weight = app.textFields["중량(lb)"]
         photo("strength-set", weight)
         for _ in 0..<5 where !weight.isHittable { app.swipeUp() }
-        enterBodyWeight("100", into: weight, in: app)
+        enterBodyWeight("95", into: weight, in: app)
         tap(app.buttons["다음"])
-        tap(app.keyboards.keys["1"])
-        tap(app.keyboards.keys["0"])
+        tap(app.keyboards.keys["8"])
         tap(app.buttons["다음"])
-        tap(app.keyboards.keys["2"])
+        tap(app.keyboards.keys["3"])
         tap(app.buttons["입력 저장"])
         let completion = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch
         tapEnabled(completion)
         assertSelected(completion)
         photo("strength-set-saved", completion)
+        enterBodyWeight("100", into: weight, in: app, replacing: "95")
+        enterBodyWeight("10", into: app.textFields["횟수"], in: app, replacing: "8")
+        enterBodyWeight("2", into: app.textFields["RIR"], in: app, replacing: "3")
+        tap(app.buttons["입력 저장"])
         tap(app.navigationBars.buttons.firstMatch)
         let finish = app.buttons["finish-workout"]
         photo("active-strength-saved", finish)

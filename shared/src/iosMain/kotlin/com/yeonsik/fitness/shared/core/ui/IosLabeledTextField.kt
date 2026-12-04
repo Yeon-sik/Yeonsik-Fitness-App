@@ -25,6 +25,7 @@ internal fun IosLabeledTextField(
     keyboard: UIKeyboardType = UIKeyboardTypeDefault, error: String? = null, enabled: Boolean = true
 ) {
     val publish by rememberUpdatedState(onValueChange)
+    val colors = MaterialTheme.colorScheme
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium)
         UIKitView(
@@ -48,6 +49,8 @@ internal fun IosLabeledTextField(
             modifier = Modifier.fillMaxWidth().height(48.dp),
             properties = UIKitInteropProperties(isNativeAccessibilityEnabled = true),
             update = { field ->
+                field.backgroundColor = colors.surface.toNativeColor()
+                field.textColor = colors.onSurface.toNativeColor()
                 field.enabled = enabled
                 field.accessibilityLabel = label
                 field.accessibilityHint = error

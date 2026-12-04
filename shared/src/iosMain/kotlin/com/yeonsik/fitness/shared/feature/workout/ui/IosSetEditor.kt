@@ -145,7 +145,7 @@ private fun ExerciseIllustration(name: String, imageId: String) {
     val path = remember(imageId) { exerciseImagePath(imageId) } ?: return
     var enlarged by remember(path) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        ExerciseImage(path, name, Modifier.fillMaxWidth().height(110.dp))
+        ExerciseImage(path, name, Modifier.fillMaxWidth().height(110.dp), MaterialTheme.colorScheme.background)
         TextButton(onClick = { enlarged = true }, modifier = Modifier.align(Alignment.BottomEnd)) {
             Text("확대")
         }

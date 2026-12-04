@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import com.yeonsik.fitness.shared.core.ui.toNativeColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +59,7 @@ actual fun WorkoutSetValueField(
         if (focused) bringIntoView.bringIntoView()
     }
     val shape = RoundedCornerShape(FitnessComposeTokens.INPUT_RADIUS_DP.dp)
+    val colors = MaterialTheme.colorScheme
     DisposableEffect(keyboard, label) { onDispose { keyboard?.fields?.remove(label) } }
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp)
         .bringIntoViewRequester(bringIntoView)
@@ -97,6 +99,8 @@ actual fun WorkoutSetValueField(
                 isNativeAccessibilityEnabled = true
             ),
             update = { field ->
+                field.backgroundColor = colors.surface.toNativeColor()
+                field.textColor = colors.onSurface.toNativeColor()
                 field.accessibilityLabel = label
                 field.enabled = enabled
                 keyboard?.fields?.set(label, field)

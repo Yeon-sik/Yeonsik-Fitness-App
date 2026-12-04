@@ -14,6 +14,7 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.cardio.model.*
+import com.yeonsik.fitness.shared.core.ui.toNativeColor
 import com.yeonsik.fitness.shared.feature.dailyworkout.*
 import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitnessapp.core.ui.*
@@ -54,8 +55,11 @@ fun makeCardioStartViewController(
                 { draft = draft.copy(environment = it) }, onStart,
                 Modifier.padding(horizontal = FitnessSpacing.page, vertical = FitnessSpacing.gap),
                 activityIcon = { type ->
+                    val colors = MaterialTheme.colorScheme
+                    val background = if (type == draft.selectedActivity) colors.primaryContainer else colors.surface
                     UIKitView(
                         factory = { icon(type.id) },
+                        update = { it.backgroundColor = background.toNativeColor() },
                         modifier = Modifier.size(24.dp),
                         properties = UIKitInteropProperties(interactionMode = null)
                     )
