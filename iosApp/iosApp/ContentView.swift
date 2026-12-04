@@ -99,6 +99,7 @@ private struct WorkoutTabs: View {
     @State private var enteringPastWorkout = false
     @State private var strengthError: String?
     @State private var homeWeight = false
+    @State private var homeWeightRevision: Int32 = 0
     @State private var fitnessWeight = false
     @State private var showingDaily = false
     @State private var showingAccount = false
@@ -154,7 +155,8 @@ private struct WorkoutTabs: View {
             activeCardio: cardio.records.active != nil, completed: Int32(clamping: workouts.count),
             sets: Int32(clamping: workouts.reduce(0) { $0 + Int($1.sets) }),
             volumeKg: workouts.reduce(0) { $0 + $1.volumeKg },
-            meals: Int32(clamping: meals.count), protein: protein, remoteWeight: remote.contains { $0.kind == "weight" })
+            meals: Int32(clamping: meals.count), protein: protein, remoteWeight: remote.contains { $0.kind == "weight" },
+            weightRevision: homeWeightRevision)
     }
 
     private func dashboardAction(_ action: String) {
@@ -180,7 +182,12 @@ private struct WorkoutTabs: View {
                 DashboardController(home: true, snapshot: snapshot, navigate: dashboardAction)
                 .navigationTitle(destination.label)
                 .toolbar(.hidden, for: .navigationBar)
-                .sheet(isPresented: $homeWeight) { BodyView(openToday: true) { homeWeight = false } }
+                // Returning to this tab already recreates its controller via rootVisits.
+                // Refresh direct entries after dismissal, without redrawing an offscreen
+                // Compose dashboard while the weight dialog is disposing its layers.
+                .sheet(isPresented: $homeWeight, onDismiss: { homeWeightRevision += 1 }) {
+                    BodyView(openToday: true) { homeWeight = false }
+                }
             }
         } else if destination == .fitness {
             NavigationStack(path: $path) {
@@ -619,8 +626,16 @@ private struct RoutineEditor: View {
                     }
                 }
                 Section("종목") {
-                    ForEach($draft.exercises) { $exercise in
-                        TextField("종목 이름", text: $exercise.name)
+                    ForEach(draft.exercises.map(\.id), id: \.self) { id in
+                        TextField("종목 이름", text: Binding(
+                            get: { draft.exercises.first { $0.id == id }?.name ?? "" },
+                            set: { value in
+                                if let index = draft.exercises.firstIndex(where: { $0.id == id }) {
+                                    draft.exercises[index].name = value
+                                }
+                            }
+                        ))
+                            .autocorrectionDisabled()
                             .accessibilityIdentifier("exercise-name")
                     }
                     .onDelete { draft.exercises.remove(atOffsets: $0) }

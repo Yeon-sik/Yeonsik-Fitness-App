@@ -40,7 +40,8 @@ data class DashboardSnapshot(
     val volumeKg: Double,
     val meals: Int,
     val protein: String,
-    val remoteWeight: Boolean
+    val remoteWeight: Boolean,
+    val weightRevision: Int
 )
 
 class IosDashboard(initial: DashboardSnapshot) {
@@ -57,7 +58,7 @@ class IosDashboard(initial: DashboardSnapshot) {
                 ) {
                     if (home) {
                         var retry by remember { mutableIntStateOf(0) }
-                        val weight = rememberWeightToday(state.day, retry)
+                        val weight = rememberWeightToday(state.day, retry + state.weightRevision)
                         TodayDashboard(state, weight, volume, navigate) { retry++ }
                     } else {
                         FitnessDashboard(state, volume, navigate)

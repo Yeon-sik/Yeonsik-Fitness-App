@@ -49,7 +49,6 @@ import platform.UIKit.UIViewController
 import kotlin.time.Clock
 
 private val localAccount = AccountScope("ios-local")
-private var savedWeightRevision by mutableStateOf(0)
 
 @Throws(Exception::class)
 suspend fun allRecordedWeights(): List<com.yeonsik.fitness.shared.feature.memo.MemoRecord> =
@@ -68,7 +67,7 @@ suspend fun loadWeightDays(startDate: String, endDate: String): List<String> =
 
 @Composable
 internal fun rememberWeightToday(day: String, retry: Int): Result<Boolean>? {
-    val recorded by produceState<Result<Boolean>?>(null, day, retry, savedWeightRevision) {
+    val recorded by produceState<Result<Boolean>?>(null, day, retry) {
         value = null
         value = try {
             Result.success(day in loadWeightDays(day, day))
@@ -161,7 +160,6 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, initialDate: 
         formatInput = { kilograms, unit -> formatWeight(MassUnit.fromKg(kilograms, unit), 2, false) },
         onRecordsChanged = {
             revision++
-            savedWeightRevision++
             if (directEntry) onClose()
         },
         notify = { message -> scope.launch { snackbar.showSnackbar(message) } },

@@ -802,7 +802,21 @@ final class WorkoutFlowTests: XCTestCase {
     @MainActor
     private func enter(_ text: String, into field: XCUIElement) {
         tap(field)
-        field.typeText(text)
+        // Let the simulator finish changing first responder before sending a
+        // long exercise name. Check the actual value before saving the routine.
+        if field.identifier == "exercise-name" {
+            let name = text.trimmingCharacters(in: .newlines)
+            var typed = ""
+            for word in name.split(separator: " ") {
+                let part = (typed.isEmpty ? "" : " ") + word
+                field.typeText(part)
+                typed += part
+                assertFieldValue(typed, in: field)
+            }
+            if text.hasSuffix("\n") { field.typeText("\n") }
+        } else {
+            field.typeText(text)
+        }
     }
 
     @MainActor
