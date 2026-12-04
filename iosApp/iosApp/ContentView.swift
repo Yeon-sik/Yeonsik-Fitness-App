@@ -870,8 +870,9 @@ private struct ExerciseSetEditor: View {
     let showingOptions: Bool
 
     var body: some View {
-        if let exercise = store.data?.inProgress?.exercises.first(where: { $0.id == exerciseID }) {
-            SetTableController(store: store, workoutID: workoutID, exercise: exercise, host: host,
+        if let workout = store.data?.inProgress, workout.id == workoutID,
+           let exercise = workout.exercises.first(where: { $0.id == exerciseID }) {
+            SetTableController(store: store, workout: workout, exercise: exercise, host: host,
                                showingOptions: showingOptions)
                 .task {
                     // A session saved by an earlier build may have no first row yet.
@@ -887,13 +888,15 @@ private struct ExerciseSetEditor: View {
 
 private struct SetTableController: UIViewControllerRepresentable {
     let store: WorkoutStore
-    let workoutID: UUID
+    // Session notes and linked partners can change without changing this exercise.
+    // Pass the value so SwiftUI updates the embedded editor for those writes too.
+    let workout: LoggedWorkout
     let exercise: LoggedExercise
     let host: IosSetEditorHost
     let showingOptions: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(store: store, workoutID: workoutID, exerciseID: exercise.id)
+        Coordinator(store: store, workoutID: workout.id, exerciseID: exercise.id)
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -923,8 +926,8 @@ private struct SetTableController: UIViewControllerRepresentable {
         host.updatePresentation(name: exercise.name, imageId: exercise.presentation.fitnessImageID ?? "",
                                 metadata: exercise.presentation.fitnessMetadata)
         context.coordinator.structure.host.update(
-            members: store.data?.inProgress?.structureMembers ?? [], setup: exercise.setupNote ?? "",
-            condition: store.data?.inProgress?.sessionNote ?? "",
+            members: workout.structureMembers, setup: exercise.setupNote ?? "",
+            condition: workout.sessionNote ?? "",
             restSeconds: exercise.restSeconds.map { KotlinInt(value: Int32(clamping: $0)) })
     }
 
