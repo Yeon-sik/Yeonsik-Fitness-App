@@ -41,13 +41,37 @@ import androidx.compose.ui.unit.dp
 import com.yeonsik.fitnessapp.core.ui.FitnessRecordMarkerColors
 import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 
+enum class HomeHeroDetailTone { DEFAULT, INCREASE, DECREASE }
+
+data class HomeHeroDomainStatus(
+    val key: String,
+    val label: String,
+    val value: String,
+    val detail: String?,
+    val recorded: Boolean,
+    val accessibilityValue: String,
+    val progress: Float = if (recorded) 1f else 0f,
+    val completionDescription: String = if (recorded) "기록 완료" else "미기록",
+    val mealCount: Int? = null,
+    val additionalDetail: String? = null,
+    val detailTone: HomeHeroDetailTone = HomeHeroDetailTone.DEFAULT
+)
+
+data class HomeTodayHeroStatus(
+    val domains: List<HomeHeroDomainStatus>,
+    val showContinue: Boolean
+) {
+    val completedDomainCount: Int get() = domains.count { it.recorded }
+    val progress: Float get() = domains.map { it.progress }.average().toFloat()
+}
+
 private const val HERO_STATUS_MOTION_MILLIS = 220
 // Hero keeps a blue surface in both themes; these tones stay legible on that surface.
-internal val HomeHeroWeightIncreaseColor = Color(0xFF0B4020)
-internal val HomeHeroWeightDecreaseColor = Color(0xFF7F1D1D)
+val HomeHeroWeightIncreaseColor = Color(0xFF0B4020)
+val HomeHeroWeightDecreaseColor = Color(0xFF7F1D1D)
 
 @Composable
-internal fun HomeHeroContent(
+fun HomeHeroContent(
     status: HomeTodayHeroStatus,
     modifier: Modifier = Modifier
 ) {
@@ -63,7 +87,7 @@ internal fun HomeHeroContent(
         ) {
             Text("오늘", style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.testTag("home-hero-title"))
-            Text("${status.completedDomainCount}/3 달성",
+            Text("${status.completedDomainCount}/${status.domains.size} 달성",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onPrimary,
                 modifier = Modifier.testTag("home-hero-completion-count"))
@@ -87,7 +111,7 @@ private fun HeroRecordSummary(status: HomeTodayHeroStatus) {
     Column(verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
         Row(
             Modifier.fillMaxWidth().testTag("home-hero-progress").semantics {
-                contentDescription = "오늘 ${status.completedDomainCount}/3 영역 완료"
+                contentDescription = "오늘 ${status.completedDomainCount}/${status.domains.size} 영역 완료"
                 progressBarRangeInfo = ProgressBarRangeInfo(status.progress, 0f..1f)
             },
             horizontalArrangement = Arrangement.spacedBy(FitnessSpacing.small)

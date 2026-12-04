@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-internal val FitnessStrengthIcon = ImageVector.Builder(
+val FitnessStrengthIcon = ImageVector.Builder(
     name = "FitnessStrength",
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -34,7 +34,7 @@ internal val FitnessStrengthIcon = ImageVector.Builder(
     }
 }.build()
 
-internal val FitnessCardioIcon = ImageVector.Builder(
+val FitnessCardioIcon = ImageVector.Builder(
     name = "FitnessCardio",
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -58,7 +58,7 @@ internal val FitnessCardioIcon = ImageVector.Builder(
     }
 }.build()
 
-internal val FitnessBodyMetricIcon = ImageVector.Builder(
+val FitnessBodyMetricIcon = ImageVector.Builder(
     name = "FitnessBodyMetric",
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -112,7 +112,7 @@ internal val FitnessBodyMetricIcon = ImageVector.Builder(
     }
 }.build()
 
-internal val FitnessMealIcon = ImageVector.Builder(
+val FitnessMealIcon = ImageVector.Builder(
     name = "FitnessMeal",
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
@@ -140,7 +140,7 @@ internal val FitnessMealIcon = ImageVector.Builder(
     }
 }.build()
 
-internal val FitnessActionNextIcon = ImageVector.Builder(
+val FitnessActionNextIcon = ImageVector.Builder(
     name = "FitnessActionNext",
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
