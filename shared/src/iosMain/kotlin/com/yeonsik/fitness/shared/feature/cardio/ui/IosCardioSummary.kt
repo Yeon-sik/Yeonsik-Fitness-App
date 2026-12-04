@@ -13,7 +13,6 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.cardio.model.CardioSessionSnapshot
-import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitnessapp.core.ui.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIView
@@ -61,7 +60,7 @@ class IosCardioSummaryHost {
         }
         val heartRateLabel = if (CardioDisplay.hasAverageHeartRate(bpm)) CardioDisplay.formatAverageHeartRate(bpm) else null
         return ComposeUIViewController {
-            IosFitnessTheme {
+            IosCardioMetricsTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FitnessSpacing.page),
