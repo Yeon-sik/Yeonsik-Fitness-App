@@ -2,6 +2,55 @@ import SwiftUI
 import UIKit
 import YeonsikShared
 
+extension Color {
+    private static func fitness(_ key: KeyPath<NativeFitnessPalette, Int32>) -> Color {
+        let light = NativeFitnessPalette(dark: false)[keyPath: key]
+        let dark = NativeFitnessPalette(dark: true)[keyPath: key]
+        return Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+
+    static var fitnessBackground: Color { fitness(\.background) }
+    static var fitnessSurface: Color { fitness(\.surface) }
+    static var fitnessAction: Color { fitness(\.action) }
+    static var fitnessOnAction: Color { fitness(\.onAction) }
+    static var fitnessMuted: Color { fitness(\.muted) }
+}
+
+private struct DashboardController: UIViewControllerRepresentable {
+    let home: Bool
+    let snapshot: DashboardSnapshot
+    let navigate: (String) -> Void
+
+    final class Coordinator {
+        let host: IosDashboard
+        var navigate: (String) -> Void
+
+        init(_ page: DashboardController) {
+            host = IosDashboard(initial: page.snapshot)
+            navigate = page.navigate
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let coordinator = context.coordinator
+        return coordinator.host.controller(home: home) { [weak coordinator] action in
+            coordinator?.navigate(action)
+        }
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        context.coordinator.navigate = navigate
+        context.coordinator.host.update(snapshot: snapshot)
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var store: WorkoutStore
     @AppStorage(IosDisplaySettings.shared.themeKey) private var themeID = DisplayTheme.dark.id
@@ -48,6 +97,10 @@ private struct WorkoutTabs: View {
     @State private var strengthError: String?
     @State private var homeWeight = false
     @State private var fitnessWeight = false
+    @State private var showingDaily = false
+    @State private var showingAccount = false
+    @State private var importing = false
+    @State private var today = Date()
 
     var body: some View {
         let hideTabs = tab == .fitness && path.last.map { $0 != .strength } == true
@@ -58,6 +111,12 @@ private struct WorkoutTabs: View {
                 .environmentObject(cardio)
         }
         .ignoresSafeArea()
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            today = Date()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            today = Date()
+        }
     }
 
     private func select(_ destination: ProductTab) {
@@ -77,51 +136,52 @@ private struct WorkoutTabs: View {
         return "gearshape"
     }
 
+    private var snapshot: DashboardSnapshot {
+        let formatter = WorkoutHistoryRecord.dayFormatter()
+        let day = formatter.string(from: today)
+        let workouts = (store.data?.history ?? []).filter { $0.formattedRecordDay(formatter) == day }
+        let cardioCount = cardio.records.history.filter {
+            ($0.sourceDate ?? formatter.string(from: $0.startedAt)) == day
+        }.count
+        return DashboardSnapshot(day: day, strengthTitle: store.data?.inProgress?.title,
+            activeCardio: cardio.records.active != nil, completed: Int32(clamping: workouts.count + cardioCount),
+            sets: Int32(clamping: workouts.reduce(0) { $0 + $1.setCount }),
+            volumeKg: workouts.reduce(0) { $0 + $1.volumeKg })
+    }
+
+    private func dashboardAction(_ action: String) {
+        switch action {
+        case "weight":
+            if tab == .home { homeWeight = true } else { fitnessWeight = true }
+        case "daily": showingDaily = true
+        case "records": select(.records)
+        case "strength", "resume", "cardio":
+            if tab != .fitness { select(.fitness) }
+            switch action {
+            case "strength": path = [.strength]
+            case "resume": path = [.active]
+            default: path = [.cardio]
+            }
+        default: break
+        }
+    }
+
     @ViewBuilder private func root(_ destination: ProductTab) -> some View {
         if destination == .home {
             NavigationStack {
-                List {
-                    if let active = store.data?.inProgress {
-                        Button {
-                            select(.fitness)
-                            path = [.active]
-                        } label: { LabeledContent("진행 중 운동 계속", value: active.title) }
-                    }
-                    Button("무산소") {
-                        select(.fitness)
-                        path = [.strength]
-                    }
-                    Button(cardio.records.active == nil ? "유산소" : "유산소 운동 계속") {
-                        select(.fitness)
-                        path = [.cardio]
-                    }
-                    Button("체중") { homeWeight = true }
-                }
+                DashboardController(home: true, snapshot: snapshot, navigate: dashboardAction)
                 .navigationTitle(destination.label)
+                .toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $homeWeight) { BodyView(openToday: true) { homeWeight = false } }
             }
         } else if destination == .fitness {
             NavigationStack(path: $path) {
-                List {
-                    if let active = store.data?.inProgress {
-                        Section("진행 중") {
-                            NavigationLink(value: Route.active) {
-                                LabeledContent(active.title, value: "\(active.setCount)세트")
-                            }
-                            .accessibilityIdentifier("resume-workout")
-                        }
-                    }
-
-                    Section("운동 기록") {
-                        NavigationLink("무산소 운동", value: Route.strength)
-                        NavigationLink(cardio.records.active == nil ? "유산소 운동" : "유산소 운동 계속", value: Route.cardio)
-                            .accessibilityIdentifier("fitness-cardio")
-                    }
-                    Section("생활 기록") {
-                        Button("체중 기록") { fitnessWeight = true }
-                    }
-                }
+                DashboardController(home: false, snapshot: snapshot, navigate: dashboardAction)
                 .navigationTitle(destination.label)
+                .toolbar(.hidden, for: .navigationBar)
+                .sheet(isPresented: $showingDaily) {
+                    DailyWorkoutView(history: store.data?.history ?? [], cardio: cardio.records.history)
+                }
                 .sheet(isPresented: $fitnessWeight) { BodyView(openToday: true) { fitnessWeight = false } }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
@@ -169,7 +229,10 @@ private struct WorkoutTabs: View {
             }
         } else {
             NavigationStack {
-                DisplaySettingsView().navigationTitle(destination.label)
+                DisplaySettingsView(account: { showingAccount = true }, openImport: { importing = true })
+                    .navigationTitle(destination.label)
+                    .sheet(isPresented: $showingAccount) { WorkoutCloudAccountView() }
+                    .navigationDestination(isPresented: $importing) { WorkoutImportView() }
                     .toolbar {
                         ToolbarItem(placement: .primaryAction) {
                             NavigationLink("운동 가져오기") { WorkoutImportView() }
@@ -180,36 +243,73 @@ private struct WorkoutTabs: View {
     }
 
     private var strengthRoutines: some View {
-        List {
-            Button("루틴 없이 운동 시작") {
-                if cardio.records.active != nil { path.append(.cardio); return }
-                if store.data?.inProgress != nil { path.append(.active); return }
-                Task {
-                    do { try await store.startWorkout(routineID: nil); path.append(.active) }
-                    catch { strengthError = error.localizedDescription }
-                }
-            }
-            .accessibilityIdentifier("start-free-workout")
-            .disabled(store.isWorking)
-            Section("내 루틴") {
-                let routines = store.data?.routines ?? []
+        let routines = store.data?.routines ?? []
+        let formatter = WorkoutHistoryRecord.dayFormatter()
+        let lastDays = Dictionary(grouping: store.data?.history ?? [], by: \.routineID)
+            .mapValues { $0.map { $0.formattedRecordDay(formatter) }.max() ?? "" }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("무산소").font(.largeTitle.bold())
+                Text("루틴을 선택해 운동을 시작하세요.").foregroundStyle(Color.fitnessMuted)
+                Text("내 루틴 · \(routines.count)개").font(.headline).padding(.top, 10)
                 if routines.isEmpty {
-                    Text("더하기 버튼으로 첫 루틴을 만들어 보세요.").foregroundStyle(.secondary)
+                    Text("더하기 버튼으로 첫 루틴을 만들어 보세요.").foregroundStyle(Color.fitnessMuted)
                 }
                 ForEach(routines) { routine in
+                    let parts = routine.exercises.map(\.fitnessBodyPart).filter { !$0.isEmpty }
+                    let labels = parts.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
                     NavigationLink(value: Route.routine(routine.id)) {
-                        LabeledContent(routine.name, value: "\(routine.exercises.count)개 종목")
+                        HStack {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(routine.name).font(.headline)
+                                Text(labels.isEmpty ? "부위 미설정" : labels.joined(separator: " · "))
+                                    .foregroundStyle(Color.orange)
+                                Text("\(routine.exercises.count)개 종목")
+                                Text(lastDays[routine.id].map { "마지막 운동 · " + $0 } ?? "마지막 운동 기록 없음")
+                                    .foregroundStyle(Color.fitnessMuted)
+                            }
+                            .font(.subheadline)
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Color.fitnessMuted)
+                        }
+                        .padding(18)
+                        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 20))
                     }
                     .accessibilityIdentifier("routine-\(routine.name)")
                 }
+                Button {
+                    if cardio.records.active != nil { path.append(.cardio); return }
+                    if store.data?.inProgress != nil { path.append(.active); return }
+                    Task {
+                        do { try await store.startWorkout(routineID: nil); path.append(.active) }
+                        catch { strengthError = error.localizedDescription }
+                    }
+                } label: {
+                    Text("루틴 없이 운동 시작").frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.fitnessAction, in: RoundedRectangle(cornerRadius: 14))
+                        .foregroundStyle(Color.fitnessOnAction)
+                }
+                .accessibilityIdentifier("start-free-workout")
+                .disabled(store.isWorking)
+                Divider()
+                Button("새 루틴 만들기") { creatingRoutine = true }
+                    .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color.accentColor)
+                Button {
+                    if cardio.records.active != nil { path.append(.cardio) }
+                    else if store.data?.inProgress != nil { path.append(.active) }
+                    else { enteringPastWorkout = true }
+                } label: {
+                    Text("지난 운동 수동 등록").frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 14))
+                }
             }
-            Button("지난 운동 수동 등록") {
-                if cardio.records.active != nil { path.append(.cardio) }
-                else if store.data?.inProgress != nil { path.append(.active) }
-                else { enteringPastWorkout = true }
-            }
+            .buttonStyle(.plain)
+            .padding(20)
         }
+        .background(Color.fitnessBackground)
         .navigationTitle("무산소 운동")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { creatingRoutine = true } label: { Label("루틴 만들기", systemImage: "plus") }
@@ -296,25 +396,59 @@ private struct RoutineView: View {
 
     private func routineList(_ routine: WorkoutRoutine) -> some View {
         List {
-            Section("종목") {
-                ForEach(routine.exercises) { row in
+            Text("\(routine.exercises.count)개 종목")
+                .font(.subheadline).foregroundStyle(Color.fitnessMuted)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            Section {
+                ForEach(Array(routine.exercises.enumerated()), id: \.element.id) { index, row in
                     NavigationLink {
                         RoutineExerciseRecords(exercise: row)
-                    } label: { Text(row.displayName) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            FitnessExerciseThumbnail(id: row.fitnessImageID)
+                                .frame(width: 70, height: 64)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(row.displayName).font(.headline)
+                                Text(row.fitnessMetadata).font(.caption).foregroundStyle(Color.fitnessMuted)
+                                Text("\(index + 1)번째 종목 · 기록 보기").font(.caption).foregroundStyle(Color.fitnessMuted)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .accessibilityLabel(row.displayName)
+                    .accessibilityValue(row.fitnessMetadata)
+                    .listRowBackground(Color.fitnessSurface)
                 }
-                Button("종목 추가") { addingExercises = true }
-                    .accessibilityIdentifier("add-catalog-exercise")
+            } header: {
+                Text("운동 종목").font(.title3.bold()).foregroundStyle(.primary)
+                    .listRowInsets(EdgeInsets())
             }
-            Section {
+            Button { addingExercises = true } label: {
+                Text("종목 추가").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .foregroundStyle(.primary)
+            .listRowBackground(Color.fitnessSurface)
+            .accessibilityIdentifier("add-catalog-exercise")
+        }
+        .strengthPage()
+        .safeAreaInset(edge: .bottom) {
+            Group {
                 if store.data?.inProgress != nil {
                     Button("진행 중 운동 계속", action: openWorkout)
                 } else {
-                    Button("운동 시작", action: start)
+                    Button("이 루틴으로 시작", action: start)
                         .accessibilityIdentifier("start-workout")
                 }
             }
+            .disabled(store.isWorking)
+            .buttonStyle(StrengthStartButton())
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(Color.fitnessBackground)
         }
         .navigationTitle(routine.name)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("더보기") { showingActions = true }
@@ -462,6 +596,7 @@ private struct RoutineEditor: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .strengthPage()
             .navigationTitle(routine == nil ? "루틴 만들기" : "종목 편집")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -531,30 +666,42 @@ private struct ActiveWorkoutView: View {
 
     private func exerciseList(_ workout: LoggedWorkout) -> some View {
         List {
-            WorkoutRestBanner(workoutID: workout.id)
-            ForEach(workout.exercises) { exercise in
-                Button { openedExerciseID = exercise.id } label: {
-                    LabeledContent(exercise.name) {
-                        Text("\(exercise.sets.filter(\.isCompleted).count)/\(exercise.sets.count)세트")
+            SessionProgress(workout: workout)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            Section {
+                ForEach(workout.exercises) { exercise in
+                    Button { openedExerciseID = exercise.id } label: {
+                        SessionExerciseRow(exercise: exercise)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(exercise.name), \(exercise.sets.filter(\.isCompleted).count)/\(exercise.sets.count)세트")
+                    .accessibilityIdentifier("exercise-\(exercise.name)")
+                    .listRowBackground(Color.fitnessSurface)
+                    .swipeActions {
+                        Button("삭제", role: .destructive) { removing = exercise }
+                        Button("교체") { catalogTask = .replace(exercise.id) }
                     }
                 }
-                .accessibilityIdentifier("exercise-\(exercise.name)")
-                .swipeActions {
-                    Button("삭제", role: .destructive) { removing = exercise }
-                    Button("교체") { catalogTask = .replace(exercise.id) }
-                }
+            } header: {
+                Text("운동 종목").font(.title3.bold()).foregroundStyle(.primary)
+                    .listRowInsets(EdgeInsets())
             }
-            Section("운동 종목") {
-                Button("종목 추가") { catalogTask = .add }
-                Button("운동 직접 입력") { manualEntry = true }
-            }
-            WorkoutSessionNote(workoutID: workout.id)
+            SessionFacts(workout: workout)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             Section {
-                Button("진행 중 운동 삭제", role: .destructive) { confirmingDiscard = true }
-                    .disabled(store.isWorking)
+                Button("운동 직접 입력") { manualEntry = true }
+                WorkoutSessionNote(workoutID: workout.id)
             }
+            .listRowBackground(Color.fitnessSurface)
         }
+        .strengthPage()
+        .safeAreaInset(edge: .bottom) { WorkoutRestBanner(workoutID: workout.id) }
         .navigationTitle(workout.title)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
         .navigationDestination(isPresented: Binding(get: { openedExerciseID != nil }, set: { if !$0 { openedExerciseID = nil } })) {
             if let openedExerciseID {
                 ActiveExerciseDestination(workoutID: workout.id, exerciseID: openedExerciseID, editors: editors)
@@ -587,9 +734,15 @@ private struct ActiveWorkoutView: View {
             }
         } message: { _ in Text("이 종목의 세트 기록도 현재 세션에서 함께 삭제됩니다.") }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("운동 완료") { endWorkout(id: workout.id, completed: true) }
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button("운동 취소", role: .destructive) { confirmingDiscard = true }
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("진행 중 운동 삭제")
+                    .disabled(store.isWorking)
+                Button("종목 추가") { catalogTask = .add }
+                Button("완료") { endWorkout(id: workout.id, completed: true) }
                     .disabled(store.isWorking || workout.setCount == 0)
+                    .accessibilityLabel("운동 완료")
                     .accessibilityIdentifier("finish-workout")
             }
         }
@@ -700,7 +853,8 @@ private struct SetTableController: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        host.controller(storage: context.coordinator)
+        let structure = context.coordinator.structure
+        return host.controller(storage: context.coordinator, options: structure.host, structure: structure)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
@@ -718,14 +872,21 @@ private struct SetTableController: UIViewControllerRepresentable {
                 duration: set.durationSeconds.map { String($0) } ?? "", loadStateId: state, setTypeId: set.setTypeID)
         }
         host.update(rows: rows, recordType: exercise.recordTypeID, allowedLoadStates: exercise.catalog?.allowedLoadStates ?? [])
+        host.updatePresentation(name: exercise.name, imageId: exercise.presentation.fitnessImageID ?? "",
+                                metadata: exercise.presentation.fitnessMetadata)
+        context.coordinator.structure.host.update(
+            members: store.data?.inProgress?.structureMembers ?? [], setup: exercise.setupNote ?? "", condition: "",
+            restSeconds: exercise.restSeconds.map { KotlinInt(value: Int32(clamping: $0)) })
     }
 
     @MainActor final class Coordinator: NSObject, IosSetEditorStorage {
+        let structure: StructureController.Coordinator
         let store: WorkoutStore
         let workoutID: UUID
         let exerciseID: UUID
 
         init(store: WorkoutStore, workoutID: UUID, exerciseID: UUID) {
+            structure = StructureController.Coordinator(store: store, workoutID: workoutID, exerciseID: exerciseID)
             self.store = store
             self.workoutID = workoutID
             self.exerciseID = exerciseID
@@ -772,12 +933,174 @@ private struct SetTableController: UIViewControllerRepresentable {
     }
 }
 
+// Match the Android Monday-first grid. Use local Gregorian days so imported day strings
+// stay on their original dates even when the source workout had no time of day.
+struct RecordMonth {
+    struct Day: Identifiable {
+        let id: String
+        let date: Date
+        let number: Int
+        let inMonth: Bool
+    }
+
+    let selected: Date
+    let selectedKey: String
+    let title: String
+    let dayTitle: String
+    let days: [Day]
+    var startKey: String { days[0].id }
+    var endKey: String { days[days.count - 1].id }
+    private let calendar: Calendar
+
+    init(selected: Date, formatter: DateFormatter) {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = formatter.timeZone
+        calendar = gregorian
+        self.selected = selected
+        selectedKey = formatter.string(from: selected)
+        let first = gregorian.dateInterval(of: .month, for: selected)!.start
+        let leading = (gregorian.component(.weekday, from: first) + 5) % 7
+        let count = gregorian.range(of: .day, in: .month, for: first)!.count
+        let cells = ((leading + count + 6) / 7) * 7
+        days = (0..<cells).map { index in
+            let date = gregorian.date(byAdding: .day, value: index - leading, to: first)!
+            return Day(id: formatter.string(from: date), date: date,
+                number: gregorian.component(.day, from: date),
+                inMonth: (leading..<(leading + count)).contains(index))
+        }
+        let month = gregorian.component(.month, from: selected)
+        let weekday = ["일", "월", "화", "수", "목", "금", "토"][gregorian.component(.weekday, from: selected) - 1]
+        title = "\(gregorian.component(.year, from: selected))년 \(month)월"
+        dayTitle = "\(month)월 \(gregorian.component(.day, from: selected))일 \(weekday)요일"
+    }
+
+    func shifted(_ months: Int) -> Date {
+        calendar.date(byAdding: .month, value: months, to: selected) ?? selected
+    }
+}
+
+private struct RecordCalendar: View {
+    let month: RecordMonth
+    let workoutDays: Set<String>
+    let weightDays: Set<String>?
+    let selectedCount: Int
+    let select: (Date) -> Void
+    let openDay: () -> Void
+    let openDaily: () -> Void
+
+    private let workoutColor = Color(red: 239/255, green: 68/255, blue: 68/255)
+    private let weightColor = Color(red: 16/255, green: 185/255, blue: 129/255)
+
+    private var summary: String {
+        guard let weightDays else { return "운동 \(selectedCount)건" }
+        let hasWeight = weightDays.contains(month.selectedKey)
+        if selectedCount == 0 && !hasWeight { return "저장된 기록이 없습니다" }
+        return "운동 \(selectedCount)건 · 체중 \(hasWeight ? 1 : 0)건"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                monthButton("이전 달", icon: "chevron.left", offset: -1)
+                Text(month.title).font(.headline).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                monthButton("다음 달", icon: "chevron.right", offset: 1)
+            }
+            HStack {
+                Spacer()
+                Button("오늘로 이동") { select(Date()) }
+                    .disabled(Calendar.current.isDateInToday(month.selected))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("records-today")
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(month.dayTitle).font(.headline)
+                    Text(summary).font(.subheadline).foregroundStyle(Color.fitnessMuted)
+                        .accessibilityIdentifier("records-day-counts")
+                }
+                Spacer()
+                Button("기록 보기", action: openDay)
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("records-open-day")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 18))
+            Button(action: openDaily) {
+                Text("하루 운동 기록").font(.subheadline.bold())
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+            }
+            HStack(spacing: 6) {
+                marker(workoutColor)
+                Text("운동")
+                marker(weightColor)
+                Text("체중")
+            }
+            .font(.caption)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                ForEach(["월", "화", "수", "목", "금", "토", "일"], id: \.self) { label in
+                    Text(label).foregroundStyle(Color.fitnessMuted).font(.caption).frame(minHeight: 32)
+                }
+                ForEach(month.days) { day in
+                    dayButton(day)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func marker(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true)
+    }
+
+    private func monthButton(_ title: String, icon: String, offset: Int) -> some View {
+        Button { select(month.shifted(offset)) } label: {
+            Image(systemName: icon).foregroundStyle(Color.fitnessAction)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+    }
+
+    private func dayButton(_ day: RecordMonth.Day) -> some View {
+        let selected = day.id == month.selectedKey
+        let today = Calendar.current.isDateInToday(day.date)
+        let workout = workoutDays.contains(day.id)
+        let weight = weightDays?.contains(day.id) == true
+        let detail = [today ? "오늘" : nil, workout ? "운동" : nil, weight ? "체중" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
+        return Button { select(day.date) } label: {
+            VStack(spacing: 3) {
+                Text(String(day.number))
+                    .font(.subheadline)
+                    .foregroundStyle(selected ? Color.fitnessOnAction : day.inMonth ? Color.primary : Color.fitnessMuted)
+                    .frame(minWidth: 32, minHeight: 32)
+                    .background(selected ? Color.fitnessAction : Color.clear, in: Circle())
+                    .overlay(Circle().stroke(today ? Color.fitnessAction : Color.clear))
+                HStack(spacing: 3) {
+                    if workout { marker(workoutColor) }
+                    if weight { marker(weightColor) }
+                }.frame(height: 6)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("records-day-" + day.id)
+        .accessibilityLabel(day.id)
+        .accessibilityValue(detail)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct WorkoutHistoryView: View {
     @ObservedObject var cardio: CardioTracker
     let openCardio: () -> Void
     let openActive: () -> Void
     private enum BodyEntry: String, Identifiable {
-        case history, today
+        case history, selected
         var id: String { rawValue }
     }
     @EnvironmentObject private var store: WorkoutStore
@@ -787,50 +1110,40 @@ private struct WorkoutHistoryView: View {
     @State private var pastStrength = false
     @State private var filterDate = false
     @State private var date = Date()
+    @State private var showDay = false
+    @State private var editingDayWeight = false
+    @State private var weightDays: Set<String>?
+    @State private var weightReadFailed = false
+    @State private var weightRevision = 0
     @State private var deleting: WorkoutHistoryRecord?
+    @State private var pendingDayDeletion: WorkoutHistoryRecord?
     @State private var error: String?
     @State private var bodyEntry: BodyEntry?
 
     var body: some View {
+        let formatter = WorkoutHistoryRecord.dayFormatter()
+        let month = RecordMonth(selected: date, formatter: formatter)
+        let grouped = WorkoutHistoryRecord.grouped(strength: store.data?.history ?? [],
+            cardio: cardio.records.history, formatter: formatter)
+        let selected = grouped[month.selectedKey] ?? []
+        let records = filterDate ? selected : grouped.keys.sorted(by: >).flatMap { grouped[$0] ?? [] }
         List {
-            Button { choosingRecordKind.toggle() } label: {
-                HStack {
-                    Text("기록 추가")
-                    Spacer()
-                    Image(systemName: choosingRecordKind ? "chevron.up" : "chevron.down")
-                        .imageScale(.small).accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+            RecordCalendar(month: month, workoutDays: Set(grouped.keys), weightDays: weightDays,
+                selectedCount: selected.count, select: { date = $0 }, openDay: { showDay = true },
+                openDaily: { showDailyWorkout = true })
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if weightReadFailed {
+                Button("체중 기록을 읽지 못했습니다. 다시 불러오기") { weightRevision += 1 }
             }
-            .accessibilityIdentifier("records-add")
-            .accessibilityValue(choosingRecordKind ? "펼쳐짐" : "접힘")
-            if choosingRecordKind {
-                Button("지난 근력 운동 등록") {
-                    choosingRecordKind = false
-                    if cardio.records.active != nil { openCardio() }
-                    else if store.data?.inProgress != nil { openActive() }
-                    else { pastStrength = true }
-                }
-                NavigationLink("지난 유산소 등록") {
-                    CardioWorkoutView(tracker: cardio, past: true)
-                }
-                .accessibilityIdentifier("records-add-cardio")
-                Button("체중") {
-                    choosingRecordKind = false
-                    bodyEntry = .today
-                }
-                .accessibilityIdentifier("records-add-weight")
-            }
-            Button("체중 기록") { bodyEntry = .history }
             Toggle("날짜로 찾기", isOn: $filterDate)
             if filterDate {
                 DatePicker("운동 날짜", selection: $date, displayedComponents: .date)
             }
-            let records = WorkoutHistoryRecord.ordered(strength: store.data?.history ?? [],
-                cardio: cardio.records.history, on: filterDate ? date : nil)
             if records.isEmpty {
-                Text("완료한 운동이 여기에 표시됩니다.").foregroundStyle(.secondary)
+                Text(filterDate ? "선택한 날의 운동 기록이 없습니다." : "완료한 운동이 여기에 표시됩니다.")
+                    .foregroundStyle(.secondary)
             }
             ForEach(records) { entry in
                 historyLink(entry)
@@ -839,17 +1152,45 @@ private struct WorkoutHistoryView: View {
                     }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.fitnessBackground)
+        .safeAreaInset(edge: .top) {
+            if choosingRecordKind { addActions }
+        }
         .navigationTitle("기록")
+        .task(id: "\(month.startKey)-\(weightRevision)") {
+            weightDays = nil
+            weightReadFailed = false
+            do {
+                let days: [String]? = try await BodyMetricsHostKt.loadWeightDays(
+                    startDate: month.startKey, endDate: month.endKey)
+                if !Task.isCancelled { weightDays = Set(days ?? []) }
+            } catch {
+                if !Task.isCancelled { weightReadFailed = true }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button("동기화 계정") { showSyncAccount = true }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button("하루 운동 기록") { showDailyWorkout = true }
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button("체중 기록") { bodyEntry = .history }
+                Button { choosingRecordKind.toggle() } label: {
+                    Label("기록 추가", systemImage: choosingRecordKind ? "xmark" : "plus")
+                }
+                .accessibilityIdentifier("records-add")
+                .accessibilityValue(choosingRecordKind ? "펼쳐짐" : "접힘")
             }
         }
         .sheet(isPresented: $showDailyWorkout) {
-            DailyWorkoutView(history: store.data?.history ?? [], cardio: cardio.records.history)
+            DailyWorkoutView(history: store.data?.history ?? [], cardio: cardio.records.history,
+                initialDate: month.selectedKey)
+        }
+        .sheet(isPresented: $showDay, onDismiss: {
+            deleting = pendingDayDeletion
+            pendingDayDeletion = nil
+        }) {
+            dayDetails(month.selectedKey, records: selected)
         }
         .sheet(isPresented: $showSyncAccount) { WorkoutCloudAccountView() }
         .sheet(isPresented: $pastStrength) {
@@ -875,9 +1216,9 @@ private struct WorkoutHistoryView: View {
             }
         }
         .workoutError($error)
-        .sheet(item: $bodyEntry) { entry in
+        .sheet(item: $bodyEntry, onDismiss: { weightRevision += 1 }) { entry in
             NavigationStack {
-                BodyView(openToday: entry == .today) { bodyEntry = nil }
+                BodyView(initialDate: entry == .selected ? month.selectedKey : nil) { bodyEntry = nil }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("닫기") { bodyEntry = nil }
@@ -885,6 +1226,72 @@ private struct WorkoutHistoryView: View {
                     }
             }
         }
+    }
+
+    private var addActions: some View {
+        VStack(spacing: 0) {
+            Button("지난 근력 운동 등록") {
+                choosingRecordKind = false
+                if cardio.records.active != nil { openCardio() }
+                else if store.data?.inProgress != nil { openActive() }
+                else { pastStrength = true }
+            }.frame(minHeight: 44)
+            NavigationLink("지난 유산소 등록") {
+                CardioWorkoutView(tracker: cardio, past: true)
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("records-add-cardio")
+            Button("체중") {
+                choosingRecordKind = false
+                bodyEntry = .selected
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("records-add-weight")
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 20)
+        .background(Color.fitnessBackground)
+    }
+
+    private func dayDetails(_ key: String, records: [WorkoutHistoryRecord]) -> some View {
+        NavigationStack {
+            List {
+                Section(key) {
+                    if records.isEmpty { Text("운동 기록이 없습니다.").foregroundStyle(.secondary) }
+                    ForEach(records) { entry in
+                        historyLink(entry)
+                            .swipeActions {
+                                Button("운동 기록 삭제", role: .destructive) {
+                                    pendingDayDeletion = entry
+                                    showDay = false
+                                }
+                            }
+                    }
+                    Button(weightDays?.contains(key) == true ? "체중 기록 수정" : "체중 기록 입력") {
+                        editingDayWeight = true
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.fitnessBackground)
+            .navigationTitle("선택일 기록")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("닫기") { showDay = false }
+                }
+            }
+            .navigationDestination(for: UUID.self) { id in
+                if let workout = store.data?.history.first(where: { $0.id == id }) {
+                    WorkoutHistoryDetail(workout: workout)
+                }
+            }
+            .sheet(isPresented: $editingDayWeight, onDismiss: { weightRevision += 1 }) {
+                BodyView(initialDate: key) { editingDayWeight = false }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     @ViewBuilder private func historyLink(_ entry: WorkoutHistoryRecord) -> some View {
@@ -920,37 +1327,33 @@ struct WorkoutHistoryDetail: View {
     var exerciseID: UUID? = nil
 
     var body: some View {
-        List {
-            if let source = workout.importSource, source.endText == nil {
-                LabeledContent("운동 날짜", value: workout.recordDayLabel)
-                if let seconds = source.durationSeconds { LabeledContent("운동 시간", value: "\(seconds)초") }
-            } else {
-                LabeledContent("완료 시간", value: (workout.completedAt ?? workout.startedAt).formatted())
-            }
-            if let memo = workout.importSource?.memo { Section("운동 메모") { Text(memo) } }
-            if let condition = workout.sessionNote, !condition.isEmpty {
-                Section("당일 컨디션") { Text(condition) }
-            }
-            ForEach(workout.exercises.filter {
-                (exerciseID == nil || $0.id == exerciseID) && $0.sets.contains(where: \.isCompleted)
-            }) { exercise in
-                Section(exercise.name) {
-                    if let setup = exercise.setupNote, !setup.isEmpty {
-                        LabeledContent("당시 기구 설정", value: setup)
-                    }
-                    ForEach(Array(exercise.sets.enumerated()).filter { $0.element.isCompleted }, id: \.element.id) { index, set in
-                        SetRow(number: set.sourceIndex ?? (index + 1), set: set, exercise: exercise)
-                    }
-                    if exercise.catalog == nil {
-                        if let id = exercise.linkedCatalogID, let catalog = OrdinaryExerciseCatalog.byID[id] {
-                            Text("연결된 정식 운동 · " + (catalog.canonicalName ?? id))
-                        }
-                        Button("정식 운동에 연결") { linking = exercise }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SessionFacts(workout: workout)
+                if let end = workout.recordedEnd {
+                    LabeledContent("완료 시간", value: end.formatted()).font(.subheadline)
+                }
+                if let memo = workout.importSource?.memo {
+                    Text("운동 메모").font(.caption).foregroundStyle(Color.fitnessMuted)
+                    Text(memo)
+                }
+                if let condition = workout.sessionNote, !condition.isEmpty {
+                    Text("당일 컨디션").font(.caption).foregroundStyle(Color.fitnessMuted)
+                    Text(condition)
+                }
+                Text("운동 종목").font(.title3.bold()).padding(.top, 14)
+                ForEach(workout.exercises.filter {
+                    (exerciseID == nil || $0.id == exerciseID) && $0.sets.contains(where: \.isCompleted)
+                }) { exercise in
+                    exerciseCard(exercise)
                 }
             }
+            .padding(20)
         }
+        .background(Color.fitnessBackground)
         .navigationTitle(workout.exercises.first(where: { $0.id == exerciseID })?.name ?? workout.title)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
         .sheet(item: $linking) { exercise in
             CatalogSheet(onClose: { linking = nil }) {
                 RoutineCatalogController(singleSelection: true, allowed: {
@@ -962,16 +1365,190 @@ struct WorkoutHistoryDetail: View {
             }
         }
     }
+
+    private func exerciseCard(_ exercise: LoggedExercise) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SessionExerciseHeading(exercise: exercise)
+            if let setup = exercise.setupNote, !setup.isEmpty {
+                LabeledContent("당시 기구 설정", value: setup)
+            }
+            ForEach(Array(exercise.sets.enumerated()).filter { $0.element.isCompleted }, id: \.element.id) { index, set in
+                Divider()
+                SetRow(number: set.sourceIndex ?? (index + 1), set: set, exercise: exercise)
+            }
+            if exercise.catalog == nil {
+                if let id = exercise.linkedCatalogID, let catalog = OrdinaryExerciseCatalog.byID[id] {
+                    Text("연결된 정식 운동 · " + (catalog.canonicalName ?? id))
+                }
+                Button("정식 운동에 연결") { linking = exercise }
+            }
+        }
+        .padding(14)
+        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 18))
+    }
 }
 
-private struct SetRow: View {
-    let number: Int
-    let set: LoggedSet
+extension RoutineExercise {
+    private var presentationCatalog: OrdinaryExerciseMetadata? {
+        catalog ?? sourceExerciseID.flatMap { OrdinaryExerciseCatalog.byID[$0] }
+    }
+    var fitnessImageID: String? { presentationCatalog?.id }
+    var fitnessBodyPart: String {
+        IosWorkoutSummaryKt.iosExercisePart(bodyPart: manualBodyPartID ?? presentationCatalog?.bodyPart)
+    }
+    var fitnessMetadata: String {
+        IosWorkoutSummaryKt.iosExerciseMetadata(bodyPart: manualBodyPartID ?? presentationCatalog?.bodyPart,
+            primaryPart: presentationCatalog?.primaryPart, equipment: manualEquipmentID ?? presentationCatalog?.equipment,
+            recordType: recordTypeID)
+    }
+}
+
+private extension LoggedExercise {
+    var presentation: RoutineExercise {
+        RoutineExercise(id: id, name: name, catalog: catalog ?? linkedCatalogID.flatMap { OrdinaryExerciseCatalog.byID[$0] },
+            manualRecordType: recordTypeID, sourceExerciseID: sourceExerciseID,
+            manualBodyPartID: manualBodyPartID, manualEquipmentID: manualEquipmentID)
+    }
+}
+
+struct FitnessExerciseThumbnail: View {
+    let id: String?
+
+    var body: some View {
+        if let id, !id.contains("/"), let image = UIImage(named: "WorkoutSummary/\(id).png") {
+            Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+        } else {
+            Image(systemName: "dumbbell").font(.title2).foregroundStyle(Color.fitnessMuted)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private extension View {
+    func strengthPage() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Color.fitnessBackground)
+            .tint(Color.fitnessAction)
+    }
+}
+
+private struct StrengthStartButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(Color.fitnessOnAction)
+            .background(Color.fitnessAction, in: RoundedRectangle(cornerRadius: 14))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private struct SessionProgress: View {
+    let workout: LoggedWorkout
+
+    var body: some View {
+        let total = workout.exercises.reduce(0) { $0 + $1.sets.count }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\(workout.exercises.count)개 종목").font(.subheadline).foregroundStyle(Color.fitnessMuted)
+            Label(workout.plannedEnd == nil ? "진행 중" : "지난 운동 수동 등록", systemImage: "info.circle")
+                .font(.subheadline.bold()).foregroundStyle(Color.fitnessAction)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.fitnessAction.opacity(0.16), in: RoundedRectangle(cornerRadius: 15))
+            HStack {
+                Text("세션 세트 진행").font(.subheadline.bold())
+                Spacer()
+                Text(total == 0 ? "세트 없음" : "\(workout.setCount)/\(total)").font(.caption)
+            }
+            ProgressView(value: Double(workout.setCount), total: Double(max(total, 1)))
+                .tint(Color.fitnessAction)
+        }
+    }
+}
+
+private struct SessionExerciseHeading: View {
     let exercise: LoggedExercise
 
-    private var values: [String] {
-        let state = exercise.loadState(for: set)
-        let kg = set.canonicalLoadKg(state: state, recordType: exercise.recordTypeID)
+    var body: some View {
+        let done = exercise.sets.filter(\.isCompleted).count
+        HStack(spacing: 10) {
+            FitnessExerciseThumbnail(id: exercise.presentation.fitnessImageID)
+                .frame(width: 70, height: 64)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(exercise.name).font(.headline)
+                Text(exercise.presentation.fitnessMetadata).font(.caption).foregroundStyle(Color.fitnessMuted)
+                Text(exercise.sets.isEmpty ? "세트 없음" : "세트 \(done)/\(exercise.sets.count)")
+                    .font(.caption).foregroundStyle(Color.fitnessMuted)
+                ProgressView(value: Double(done), total: Double(max(exercise.sets.count, 1)))
+                    .tint(done > 0 && done == exercise.sets.count ? Color.green : Color.fitnessAction)
+            }
+        }
+    }
+}
+
+private struct SessionExerciseRow: View {
+    let exercise: LoggedExercise
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SessionExerciseHeading(exercise: exercise)
+            if exercise.sets.contains(where: \.isCompleted) {
+                ForEach(Array(exercise.sets.enumerated()).filter { $0.element.isCompleted }, id: \.element.id) { index, set in
+                    LabeledContent("\(index + 1)세트",
+                        value: exercise.measurement(for: set))
+                        .font(.caption.monospacedDigit())
+                }
+            } else {
+                Text("완료 세트 없음").font(.caption).foregroundStyle(Color.fitnessMuted)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+private struct SessionFacts: View {
+    let workout: LoggedWorkout
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if workout.completedAt != nil {
+                HStack(alignment: .top, spacing: 10) {
+                    fact("운동 시각", workout.recordedStart?.formatted(date: .numeric, time: .shortened) ?? workout.recordDayLabel)
+                    fact("운동 종목", "\(workout.exercises.count)개")
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                fact("완료 세트", "\(workout.setCount)세트")
+                if workout.completedAt != nil {
+                    fact("총 볼륨", WorkoutDisplayNumbers.shared.withUnit(kilograms: workout.volumeKg, unit: IosDisplaySettings.shared.unit))
+                } else {
+                    TimelineView(.periodic(from: .now, by: 1)) { tick in
+                        let elapsed = max(0, Int((workout.plannedEnd ?? tick.date).timeIntervalSince(workout.startedAt)))
+                        fact(workout.plannedEnd == nil ? "경과 시간" : "운동 시간",
+                             IosWorkoutSummaryKt.iosElapsedLabel(seconds: Int32(clamping: elapsed)))
+                    }
+                }
+            }
+            if let duration = workout.recordedDurationSeconds {
+                LabeledContent("운동 시간", value: IosWorkoutSummaryKt.iosElapsedLabel(seconds: duration))
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(Color.fitnessMuted)
+            Text(value).font(.headline.monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+private extension LoggedExercise {
+    func measurement(for set: LoggedSet) -> String {
+        let state = loadState(for: set)
+        let kg = set.canonicalLoadKg(state: state, recordType: recordTypeID)
         let mass: String? = {
             if let input = set.inputWeight, set.inputUnitMissing != true { return "\(input.formatted()) \(set.unit.rawValue)" }
             return kg.map { "\($0.formatted()) kg" }
@@ -988,14 +1565,20 @@ private struct SetRow: View {
         if let reps = set.reps { result.append("\(reps)회") }
         if let seconds = set.durationSeconds { result.append("\(seconds)초") }
         if let meters = set.distanceMeters { result.append("\(meters.formatted()) m") }
-        return result
+        return result.joined(separator: " · ")
     }
+}
+
+private struct SetRow: View {
+    let number: Int
+    let set: LoggedSet
+    let exercise: LoggedExercise
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             let marker = set.setTypeID == "warmup" ? " · 워밍업" : set.setTypeID == "drop" ? " · 드롭세트" : ""
             Text("세트 \(number)\(marker)").font(.subheadline).foregroundStyle(.secondary)
-            Text(values.joined(separator: " · ")).monospacedDigit()
+            Text(exercise.measurement(for: set)).monospacedDigit()
             if let target = set.targetReps, target != set.reps.map(Int.init) {
                 Text("목표 \(target)회").font(.subheadline)
             }

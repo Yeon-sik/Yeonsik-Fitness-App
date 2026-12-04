@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.UIKitInteropProperties
+import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.cardio.model.*
 import com.yeonsik.fitness.shared.feature.dailyworkout.*
@@ -16,6 +18,7 @@ import com.yeonsik.fitnessapp.core.ui.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
+import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 
 fun cardioActivity(id: String): CardioActivityType? = CardioActivityType.entries.find { id == it.id }
@@ -35,14 +38,27 @@ fun iosDailyCardio(id: String, title: String, typeId: String, startMillis: Long,
 )
 
 @OptIn(ExperimentalForeignApi::class)
-fun makeCardioStartViewController(recent: List<String>, onStart: (CardioActivityType, CardioEnvironment) -> Unit):
-    UIViewController = ComposeUIViewController {
+fun makeCardioStartViewController(
+    recent: List<String>,
+    icon: (String) -> UIView,
+    onStart: (CardioActivityType, CardioEnvironment) -> Unit
+): UIViewController = ComposeUIViewController {
     IosFitnessTheme {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             var draft by remember { mutableStateOf(CardioStartUiState(loading = false,
                 lastStartedAt = recent.distinct().mapIndexed { i, id -> id to -i.toLong() }.toMap())) }
-            CardioStartForm(draft, { draft = draft.copy(query = it) }, { draft = draft.select(it) },
-                { draft = draft.copy(environment = it) }, onStart, Modifier.padding(horizontal = 16.dp))
+            CardioStartForm(
+                draft, { draft = draft.copy(query = it) }, { draft = draft.select(it) },
+                { draft = draft.copy(environment = it) }, onStart,
+                Modifier.padding(horizontal = FitnessSpacing.page, vertical = FitnessSpacing.gap),
+                activityIcon = { type ->
+                    UIKitView(
+                        factory = { icon(type.id) },
+                        modifier = Modifier.size(24.dp),
+                        properties = UIKitInteropProperties(interactionMode = null)
+                    )
+                }
+            )
         }
     }
 }
@@ -60,7 +76,7 @@ class IosCardioSessionHost(initial: CardioSessionSnapshot) {
 
     fun controller(actions: IosCardioActions): UIViewController = ComposeUIViewController {
         IosFitnessTheme {
-            Surface(Modifier.fillMaxSize()) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 val current = session
                 var now by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
                 LaunchedEffect(current.recordId, current.status) {
@@ -81,19 +97,12 @@ class IosCardioSessionHost(initial: CardioSessionSnapshot) {
                         if (success) { editor = null; discard = false }
                     })
                 }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (current.status == "paused") "일시정지" else "기록 중",
-                        style = MaterialTheme.typography.titleMedium)
-                    CardioSessionFacts(current, elapsed)
-                    if (current.usesGps) Text(when (current.gpsStatus) {
-                        "ready" -> "GPS 연결됨"
-                        "weak" -> "GPS 신호 약함"
-                        "permission_missing" -> "위치 권한 필요 · 설정에서 허용할 수 있습니다."
-                        "unavailable" -> "위치 신호 없음"
-                        "stopped" -> "GPS 일시정지"
-                        else -> "GPS 찾는 중"
-                    })
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FitnessSpacing.page),
+                    verticalArrangement = Arrangement.spacedBy(FitnessSpacing.gap)) {
+                    val permissionHint = if (current.gpsStatus == "permission_missing") {
+                        "위치 권한 필요 · 설정에서 허용할 수 있습니다."
+                    } else null
+                    CardioLiveContent(current, elapsed, permissionHint)
                     CardioRecordingActions(current.status, { send("pause") }, { send("resume") },
                         { editor = "bpm" }, { editor = "finish" }, !saving)
                     TextButton(onClick = { discard = true }, enabled = !saving) { Text("기록 취소") }

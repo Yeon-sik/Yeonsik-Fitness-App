@@ -66,7 +66,22 @@ private struct CardioSelectionController: UIViewControllerRepresentable {
     let select: (CardioActivityType, CardioEnvironment) -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
-        IosCardioHostKt.makeCardioStartViewController(recent: recent, onStart: select)
+        IosCardioHostKt.makeCardioStartViewController(recent: recent, icon: { id in
+            let symbol: String
+            switch id {
+            case "walking": symbol = "figure.walk"
+            case "cycling": symbol = "figure.outdoor.cycle"
+            case "stair_stepper": symbol = "figure.stair.stepper"
+            case "rowing": symbol = "figure.rower"
+            case "elliptical": symbol = "figure.elliptical"
+            default: symbol = "figure.run"
+            }
+            let image = UIImageView(image: UIImage(systemName: symbol) ?? UIImage(systemName: "figure.walk"))
+            image.contentMode = .scaleAspectFit
+            image.tintColor = UIColor(Color.fitnessAction)
+            image.isAccessibilityElement = false
+            return image
+        }, onStart: select)
     }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
@@ -188,10 +203,10 @@ enum WorkoutHistoryRecord: Identifiable {
         case .cardio(let row): return row.title
         }
     }
-    private var reportedDay: String? {
+    func recordDay(_ formatter: DateFormatter) -> String {
         switch self {
-        case .strength(let row): return row.importSource?.day ?? row.manualDay
-        case .cardio(let row): return row.sourceDate
+        case .strength(let row): return row.formattedRecordDay(formatter)
+        case .cardio(let row): return row.sourceDate ?? formatter.string(from: row.startedAt)
         }
     }
     private var started: Date {
@@ -201,88 +216,115 @@ enum WorkoutHistoryRecord: Identifiable {
         }
     }
 
-    static func ordered(strength: [LoggedWorkout], cardio: [CardioLog], on date: Date?) -> [Self] {
+    static func dayFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
+    static func grouped(strength: [LoggedWorkout], cardio: [CardioLog], formatter: DateFormatter) -> [String: [Self]] {
+        let records = strength.map(Self.strength) + cardio.map(Self.cardio)
+        return Dictionary(grouping: records, by: { $0.recordDay(formatter) }).mapValues { entries in
+            entries.sorted { first, second in
+                if first.started != second.started { return first.started > second.started }
+                return first.id < second.id
+            }
+        }
+    }
+
+    static func ordered(strength: [LoggedWorkout], cardio: [CardioLog], on date: Date?) -> [Self] {
+        let formatter = dayFormatter()
         let selected = date.map { formatter.string(from: $0) }
-        return (strength.map(Self.strength) + cardio.map(Self.cardio)).compactMap { item -> (String, Self)? in
-            let day = item.reportedDay ?? formatter.string(from: item.started)
-            return selected == nil || selected == day ? (day, item) : nil
-        }.sorted { first, second in
-            if first.0 != second.0 { return first.0 > second.0 }
-            if first.1.started != second.1.started { return first.1.started > second.1.started }
-            return first.1.id < second.1.id
-        }.map { $0.1 }
+        let groups = grouped(strength: strength, cardio: cardio, formatter: formatter)
+        if let selected { return groups[selected] ?? [] }
+        return groups.keys.sorted(by: >).flatMap { groups[$0] ?? [] }
     }
 }
 
 struct CardioSummaryView: View {
     let record: CardioLog
     let tracker: CardioTracker
-    @State private var segments: [[CardioMapPoint]] = []
+    @State private var segments: [[CardioMapPoint]]?
     @State private var routeError: String?
 
     var body: some View {
-        List {
-            Section(record.title) {
-                if let sourceDate = record.sourceDate { LabeledContent("운동 날짜", value: sourceDate) }
-                if record.knownStartTime != false { LabeledContent("시작 시각", value: record.startedAt.formatted()) }
-                if let finished = record.finishedAt { LabeledContent("완료 시각", value: finished.formatted()) }
-                LabeledContent("시간", value: record.durationMillis.map {
-                    CardioDisplay.shared.formatElapsed(seconds: Int32(clamping: $0 / 1000)) } ?? "미측정")
-                LabeledContent("평균 심박수", value: record.averageBpm.map {
-                    $0.formatted() + " bpm" } ?? "미측정")
-                if record.canEnterDistance || record.usesGPS || record.recordedMeters != nil {
-                    LabeledContent("거리", value: record.recordedMeters.map {
-                        CardioDisplay.shared.formatDistanceKilometers(meters: $0) + " km" } ?? "미측정")
-                    if let meters = record.recordedMeters, let duration = record.durationMillis {
-                        LabeledContent("평균 페이스", value: CardioDisplay.shared.paceLabel(seconds: Int32(clamping: duration / 1000), meters: meters))
-                        LabeledContent("평균 속도", value: CardioDisplay.shared.speedLabel(seconds: Int32(clamping: duration / 1000), meters: meters))
-                    }
+        CardioSummaryController(record: record, segments: segments, routeError: routeError)
+            .id(record.id)
+            .navigationTitle("유산소 요약")
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: record.id) {
+                segments = nil
+                routeError = nil
+                guard record.pointCount > 0 else { return }
+                do {
+                    let route = try await tracker.route(record)
+                    if !Task.isCancelled { segments = route }
+                } catch {
+                    if !Task.isCancelled { routeError = error.localizedDescription }
                 }
             }
-            if record.usesGPS || record.pointCount > 0 {
-                Section("GPS 경로") {
-                    if let routeError { Text(routeError) }
-                    else if segments.contains(where: { $0.count >= 2 }) {
-                        CardioRouteMap(segments: segments).frame(height: 240)
-                        Text("수락된 GPS 지점 \(record.pointCount)개")
-                    } else { Text("표시할 GPS 경로가 없습니다.") }
-                }
-            }
-        }
-        .navigationTitle("유산소 요약")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: record.id) {
-            guard record.pointCount > 0 else { return }
-            do { segments = try await tracker.route(record) }
-            catch { routeError = error.localizedDescription }
-        }
     }
 }
 
-private struct CardioRouteMap: UIViewRepresentable {
-    let segments: [[CardioMapPoint]]
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
-        map.delegate = context.coordinator
-        let lines = segments.filter { $0.count >= 2 }.map { segment -> MKPolyline in
-            let points = segment.map(\.position)
-            return MKPolyline(coordinates: points, count: points.count)
-        }
-        map.addOverlays(lines)
-        let bounds = lines.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
-        if !bounds.isNull {
-            map.setVisibleMapRect(bounds, edgePadding: UIEdgeInsets(top: 22, left: 22, bottom: 22, right: 22), animated: false)
-        }
-        return map
-    }
+private struct CardioSummaryController: UIViewControllerRepresentable {
+    let record: CardioLog
+    let segments: [[CardioMapPoint]]?
+    let routeError: String?
+
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func updateUIView(_ view: MKMapView, context: Context) {}
-    final class Coordinator: NSObject, MKMapViewDelegate {
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        var dates: [String] = []
+        if let day = record.sourceDate { dates.append("운동 날짜  \(day)") }
+        if record.knownStartTime != false { dates.append("시작 시각  \(record.startedAt.formatted())") }
+        if let finished = record.finishedAt { dates.append("완료 시각  \(finished.formatted())") }
+        return context.coordinator.host.controller(
+            title: record.title, snapshot: record.snapshot,
+            seconds: record.durationMillis.map { KotlinInt(value: Int32(clamping: $0 / 1000)) },
+            bpm: record.averageBpm.map { KotlinDouble(value: $0) },
+            meters: record.recordedMeters.map { KotlinDouble(value: $0) },
+            transferred: record.sourceDate != nil, reportedDistance: record.reportedMeters != nil && record.manualMeters == nil,
+            dates: dates
+        )
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        guard record.usesGPS || record.pointCount > 0 else { return }
+        let coordinator = context.coordinator
+        if let routeError {
+            coordinator.host.updateRoute(view: nil, message: routeError)
+        } else if let segments, segments.contains(where: { $0.count >= 2 }) {
+            coordinator.showRoute(segments, count: record.pointCount)
+        } else {
+            let loading = record.pointCount > 0 && segments == nil
+            coordinator.host.updateRoute(view: nil, message: loading ? "경로 불러오는 중" : "표시할 GPS 경로가 없습니다.")
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
+        let host = IosCardioSummaryHost()
+        private var map: MKMapView?
+
+        func showRoute(_ segments: [[CardioMapPoint]], count: Int) {
+            guard map == nil else { return }
+            let view = MKMapView()
+            view.delegate = self
+            let lines = segments.filter { $0.count >= 2 }.map { segment -> MKPolyline in
+                let points = segment.map(\.position)
+                return MKPolyline(coordinates: points, count: points.count)
+            }
+            view.addOverlays(lines)
+            let bounds = lines.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
+            if !bounds.isNull {
+                view.setVisibleMapRect(bounds, edgePadding: UIEdgeInsets(top: 22, left: 22, bottom: 22, right: 22), animated: false)
+            }
+            map = view
+            host.updateRoute(view: view, message: "수락된 GPS 지점 \(count)개")
+        }
+
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             let renderer = MKPolylineRenderer(overlay: overlay)
             renderer.strokeColor = .systemBlue

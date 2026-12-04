@@ -4,6 +4,8 @@ package com.yeonsik.fitness.shared.feature.workout.ui
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -48,9 +52,17 @@ actual fun WorkoutSetValueField(
     val keyboard = LocalSetKeyboard.current
     val advance by rememberUpdatedState { keyboard?.advance(label) }
     var focused by remember { mutableStateOf(false) }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(focused, viewportHeight) {
+        if (focused) bringIntoView.bringIntoView()
+    }
     val shape = RoundedCornerShape(FitnessComposeTokens.INPUT_RADIUS_DP.dp)
     DisposableEffect(keyboard, label) { onDispose { keyboard?.fields?.remove(label) } }
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).border(if (focused) 2.dp else 1.dp,
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .bringIntoViewRequester(bringIntoView)
+        .onGloballyPositioned { viewportHeight = it.findRootCoordinates().size.height }
+        .border(if (focused) 2.dp else 1.dp,
         if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
         .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         UIKitView(

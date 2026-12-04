@@ -36,7 +36,9 @@ final class CardioRecordingTests: XCTestCase {
         deny.tap()
         let status = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "위치 권한 필요")).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 15), app.debugDescription)
-        tap(control(app, "완료"))
+        let finish = control(app, "완료")
+        if !finish.isHittable { app.swipeUp() }
+        tap(finish)
         tap(control(app, "운동 완료"))
         XCTAssertTrue(app.navigationBars["유산소 요약"].waitForExistence(timeout: 15))
         app.terminate()
@@ -57,9 +59,14 @@ final class CardioRecordingTests: XCTestCase {
         tap(control(app, "완료"))
         tap(control(app, "운동 완료"))
         XCTAssertTrue(app.navigationBars["유산소 요약"].waitForExistence(timeout: 15), app.debugDescription)
+        let completed = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "완료 · 실내")
+        ).firstMatch
+        XCTAssertTrue(completed.waitForExistence(timeout: 10), app.debugDescription)
         app.terminate(); app.launch()
         tap(app.tabBars.buttons["기록"])
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "cardio-history-", "스텝밀")).firstMatch
+        for _ in 0..<5 where !row.isHittable { app.swipeUp() }
         tap(row)
         let unmeasured = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "미측정")).firstMatch
         XCTAssertTrue(unmeasured.waitForExistence(timeout: 10))
@@ -83,6 +90,7 @@ final class CardioRecordingTests: XCTestCase {
         app.terminate(); app.launch()
         tap(app.tabBars.buttons["기록"])
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "cardio-history-", "로잉머신")).firstMatch
+        for _ in 0..<5 where !row.isHittable { app.swipeUp() }
         tap(row)
         for value in ["00:20:00", "3.25 km", "145 bpm"] {
             let label = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch

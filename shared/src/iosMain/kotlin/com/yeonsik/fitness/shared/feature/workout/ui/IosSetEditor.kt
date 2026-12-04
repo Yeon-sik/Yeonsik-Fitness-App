@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -20,6 +21,9 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitness.shared.feature.exercise.model.LoadState
 import com.yeonsik.fitness.shared.feature.workout.model.*
+import com.yeonsik.fitnessapp.core.ui.FitnessCard
+import com.yeonsik.fitnessapp.core.ui.FitnessOutlinedButton
+import com.yeonsik.fitnessapp.core.ui.FitnessSpacing
 import platform.UIKit.UIViewController
 
 data class IosSetRow(
@@ -43,12 +47,21 @@ interface IosSetEditorStorage {
 }
 
 class IosSetEditorHost(private val decimalSeparator: String) {
+    private var name by mutableStateOf("")
+    private var imageId by mutableStateOf("")
+    private var metadata by mutableStateOf("")
     private var rows by mutableStateOf(emptyList<IosSetRow>())
     private var type by mutableStateOf(StrengthRecordType.WEIGHT_REPS)
     private var allowedStates by mutableStateOf(emptyList<LoadState>())
     private val drafts = mutableStateMapOf<String, SetText>()
     private var writing by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+
+    fun updatePresentation(name: String, imageId: String, metadata: String) {
+        this.name = name
+        this.imageId = imageId
+        this.metadata = metadata
+    }
 
     fun update(rows: List<IosSetRow>, recordType: String, allowedLoadStates: List<String>) {
         val nextType = StrengthRecordType.fromId(recordType)
@@ -73,41 +86,76 @@ class IosSetEditorHost(private val decimalSeparator: String) {
         })
     }
 
-    fun controller(storage: IosSetEditorStorage): UIViewController = ComposeUIViewController {
+    fun controller(storage: IosSetEditorStorage, options: IosWorkoutStructureHost,
+                   structure: IosWorkoutStructureStorage): UIViewController = ComposeUIViewController {
         IosFitnessTheme {
-            Surface(Modifier.fillMaxSize()) {
-                // SwiftUI already resizes the hosted controller above the native keyboard and accessory.
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val columns = workoutSetInputColumns(type.id, hasLoadState = false)
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val width = maxOf(maxWidth, columns.minimumWidth * LocalDensity.current.fontScale)
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                WorkoutSetTableHeader(columns)
-                                rows.forEachIndexed { index, row ->
-                                    key(row.id) {
-                                        SetRowEditor(row, drafts[row.id], index + 1, columns, type, allowedStates, writing, decimalSeparator,
-                                            OrdinarySetRules.canRemove(rows.size, index + 1L, index == 0),
-                                            onEdit = { drafts[row.id] = it },
-                                            onCancel = { drafts.remove(row.id) },
-                                            onInvalid = { error = "중량은 0 이상의 숫자, 횟수·시간·RIR은 0 이상의 정수로 입력하세요." },
-                                            onRemove = { write { storage.remove(row.id, it) } },
-                                            onSave = { entry, unit ->
-                                                write({ drafts.remove(row.id) }) { storage.save(row.id, entry, unit, it) }
-                                            })
-                                    }
-                                }
-                            }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = FitnessSpacing.page, vertical = FitnessSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
+                    ExerciseIllustration(name, imageId)
+                    Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FitnessCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(FitnessSpacing.small),
+                            verticalArrangement = Arrangement.spacedBy(FitnessSpacing.micro)) {
+                            options.Controls(structure, type)
+                            SetTable(storage)
                         }
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    OutlinedButton(onClick = { write { storage.add(it) } },
-                        enabled = !writing, modifier = Modifier.fillMaxWidth().testTag("add-set")) { Text("세트 추가") }
                 }
             }
         }
     }
+
+    @Composable
+    private fun SetTable(storage: IosSetEditorStorage) {
+        val columns = workoutSetInputColumns(type.id, hasLoadState = false)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val minimum = columns.minimumWidth * scale
+            val width = if (scale > 1.3f) maxOf(maxWidth, minimum) else maxWidth
+            val fitted = columns.copy(widthScale = (width / minimum).coerceAtMost(1f))
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkoutSetTableHeader(fitted)
+                    rows.forEachIndexed { index, row ->
+                        key(row.id) {
+                            SetRowEditor(row, drafts[row.id], index + 1, fitted, type, allowedStates, writing, decimalSeparator,
+                                OrdinarySetRules.canRemove(rows.size, index + 1L, index == 0),
+                                onEdit = { drafts[row.id] = it },
+                                onCancel = { drafts.remove(row.id) },
+                                onInvalid = { error = "중량은 0 이상의 숫자, 횟수·시간·RIR은 0 이상의 정수로 입력하세요." },
+                                onRemove = { write { storage.remove(row.id, it) } },
+                                onSave = { entry, unit ->
+                                    write({ drafts.remove(row.id) }) { storage.save(row.id, entry, unit, it) }
+                                })
+                        }
+                    }
+                }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        FitnessOutlinedButton(onClick = { write { storage.add(it) } },
+            enabled = !writing, modifier = Modifier.fillMaxWidth().testTag("add-set")) { Text("세트 추가") }
+    }
+}
+
+@Composable
+private fun ExerciseIllustration(name: String, imageId: String) {
+    val path = remember(imageId) { exerciseImagePath(imageId) } ?: return
+    var enlarged by remember(path) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        ExerciseImage(path, name, Modifier.fillMaxWidth().height(110.dp))
+        TextButton(onClick = { enlarged = true }, modifier = Modifier.align(Alignment.BottomEnd)) {
+            Text("확대")
+        }
+    }
+    if (enlarged) AlertDialog(
+        onDismissRequest = { enlarged = false },
+        title = { Text(name) },
+        text = { ExerciseImage(path, name, Modifier.fillMaxWidth().aspectRatio(1f)) },
+        confirmButton = { TextButton(onClick = { enlarged = false }) { Text("닫기") } }
+    )
 }
 
 @Composable

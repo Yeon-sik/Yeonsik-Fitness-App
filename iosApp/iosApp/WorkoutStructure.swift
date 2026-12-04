@@ -175,7 +175,7 @@ struct WorkoutSessionNote: View {
     }
 }
 
-private struct StructureController: UIViewControllerRepresentable {
+struct StructureController: UIViewControllerRepresentable {
     let workout: LoggedWorkout
     let exerciseID: UUID?
     let store: WorkoutStore
@@ -269,7 +269,9 @@ struct WorkoutRestBanner: View {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
                 .padding(.horizontal)
-                .frame(minHeight: 44)
+                .frame(minHeight: 56)
+                .background(Color.fitnessSurface)
+                .tint(Color.fitnessAction)
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("workout-rest-timer")

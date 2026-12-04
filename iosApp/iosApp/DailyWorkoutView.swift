@@ -6,6 +6,7 @@ import YeonsikShared
 struct DailyWorkoutView: UIViewControllerRepresentable {
     let history: [LoggedWorkout]
     var cardio: [CardioLog] = []
+    var initialDate: String?
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(close: { dismiss() }) }
@@ -16,7 +17,7 @@ struct DailyWorkoutView: UIViewControllerRepresentable {
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
         let controller = IosDailyWorkoutHostKt.makeDailyWorkoutViewController(
-            initialDate: formatter.string(from: Date()), workoutsByDay: Self.sourcesByDay(history: history, cardio: cardio, formatter: formatter),
+            initialDate: initialDate ?? formatter.string(from: Date()), workoutsByDay: Self.sourcesByDay(history: history, cardio: cardio, formatter: formatter),
             platform: context.coordinator
         )
         context.coordinator.host = controller
