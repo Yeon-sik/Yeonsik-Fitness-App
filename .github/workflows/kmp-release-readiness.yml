@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   simulator-captures:
-    name: Reproduce build 357 iOS screens
+    name: Capture updated Fitness screens
     runs-on: macos-15
     timeout-minutes: 65
     env:
@@ -18,9 +18,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Verify unchanged product sources from build 357
-        run: |
-          git diff --exit-code 22d97d9409f3397df41184d631eb0ac868f4b987 HEAD -- ':!iosApp/iosAppUITests/WorkoutFlowTests.swift' ':!.github/workflows/kmp-release-readiness.yml' ':!scripts/ios/capture-ui-audit-357.sh'
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

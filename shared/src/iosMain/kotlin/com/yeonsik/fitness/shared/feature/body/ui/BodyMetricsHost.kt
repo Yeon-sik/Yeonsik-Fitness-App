@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,16 +48,40 @@ import platform.Foundation.NSNumberFormatterRoundHalfUp
 import platform.UIKit.UIViewController
 import kotlin.time.Clock
 
+private val localAccount = AccountScope("ios-local")
+private var savedWeightRevision by mutableStateOf(0)
+
+@Throws(Exception::class)
+suspend fun loadWeightDays(startDate: String, endDate: String): List<String> =
+    withContext(Dispatchers.Default) {
+        IosBodyMetricsRepository().dates(localAccount, startDate, endDate)
+    }
+
+@Composable
+internal fun rememberWeightDays(startDate: String, endDate: String): Set<String>? {
+    val days by produceState<Set<String>?>(null, startDate, endDate, savedWeightRevision) {
+        value = null
+        value = try {
+            loadWeightDays(startDate, endDate).toSet()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+    return days
+}
+
 @OptIn(ExperimentalForeignApi::class)
-fun makeBodyMetricsViewController(openToday: Boolean, onClose: () -> Unit): UIViewController = ComposeUIViewController {
+fun makeBodyMetricsViewController(openToday: Boolean, initialDate: String?, onClose: () -> Unit): UIViewController = ComposeUIViewController {
     IosFitnessTheme {
-        BodyMetricsHistory(IosDisplaySettings.unit, openToday, onClose)
+        BodyMetricsHistory(IosDisplaySettings.unit, openToday, initialDate, onClose)
     }
 }
 
 @Composable
-private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, onClose: () -> Unit) {
-    val account = remember { AccountScope("ios-local") }
+private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, initialDate: String?, onClose: () -> Unit) {
+    val account = localAccount
     val service = remember { BodyMetricsApplicationService(IosBodyMetricsRepository(), account.ownerId) }
     val scope = rememberCoroutineScope()
     val editor = remember { BodyMetricsEditorController(service, scope) }
@@ -65,12 +90,13 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, onClose: () -
     var readError by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
 
-    fun openTodayEditor() {
+    fun openDateEditor() {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        editor.open(account, today.toString(), null)
+        editor.open(account, initialDate ?: today.toString(), null)
     }
-    if (openToday) {
-        LaunchedEffect(Unit) { openTodayEditor() }
+    val directEntry = openToday || initialDate != null
+    if (directEntry) {
+        LaunchedEffect(Unit) { openDateEditor() }
     }
     LaunchedEffect(revision) {
         try {
@@ -94,7 +120,7 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, onClose: () -
             }
             item {
                 OutlinedButton(
-                    onClick = ::openTodayEditor,
+                    onClick = ::openDateEditor,
                     modifier = Modifier.fillMaxWidth().testTag("weight-add")
                 ) { Text("체중 기록 추가") }
             }
@@ -124,9 +150,13 @@ private fun BodyMetricsHistory(unit: MassUnit, openToday: Boolean, onClose: () -
         account = account,
         unit = unit,
         formatInput = { kilograms, unit -> formatWeight(MassUnit.fromKg(kilograms, unit), 2, false) },
-        onRecordsChanged = { revision++; if (openToday) onClose() },
+        onRecordsChanged = {
+            revision++
+            savedWeightRevision++
+            if (directEntry) onClose()
+        },
         notify = { message -> scope.launch { snackbar.showSnackbar(message) } },
-        onCancel = { if (openToday) onClose() }
+        onCancel = { if (directEntry) onClose() }
     )
 }
 

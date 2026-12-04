@@ -381,6 +381,18 @@ extension AndroidWorkoutMigrationTests {
         XCTAssertEqual(rows[2].durationSeconds?.int32Value, 90)
     }
 
+    func testRecordsCalendarUsesMondayWeeksAndClampsMonthEndAcrossLeapFebruary() throws {
+        let format = WorkoutHistoryRecord.dayFormatter()
+        let january = RecordMonth(selected: try XCTUnwrap(format.date(from: "2024-01-31")), formatter: format)
+        let february = RecordMonth(selected: january.shifted(1), formatter: format)
+        XCTAssertEqual(february.selectedKey, "2024-02-29")
+        XCTAssertEqual(february.startKey, "2024-01-29")
+        XCTAssertEqual(february.endKey, "2024-03-03")
+        XCTAssertEqual(february.days.filter(\.inMonth).count, 29)
+        XCTAssertEqual(Set(february.days.map(\.id)).count, 35)
+        XCTAssertEqual(format.string(from: january.shifted(-1)), "2023-12-31")
+    }
+
     func testMixedTimelineOrdersActivitiesAndUsesAndroidRecordDayForFiltering() throws {
         let calendar = Calendar(identifier: .gregorian)
         let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 12)))

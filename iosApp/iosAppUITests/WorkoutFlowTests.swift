@@ -93,6 +93,7 @@ final class WorkoutFlowTests: XCTestCase {
         tap(occurrence)
         let weight = app.textFields["중량(lb)"]
         photo("strength-set", weight)
+        for _ in 0..<5 where !weight.isHittable { app.swipeUp() }
         enterBodyWeight("100", into: weight, in: app)
         tap(app.buttons["다음"])
         tap(app.keyboards.keys["1"])
@@ -113,11 +114,14 @@ final class WorkoutFlowTests: XCTestCase {
         for _ in 0..<12 where !records.isHittable { app.swipeUp() }
         tap(records)
         let history = app.descendants(matching: .any).matching(identifier: "history-" + name).firstMatch
+        for _ in 0..<10 where !history.isHittable { app.swipeUp() }
         photo("records", history)
         tap(history)
-        photo("strength-history-detail", app.staticTexts["100 lb · 10회"])
+        photo("strength-history-detail", app.navigationBars[name])
         app.terminate()
     }
+
+
 
     @MainActor
     func testImportAndroidBackupThroughFilesAndReopenHistory() {
@@ -206,7 +210,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[added].exists)
         tap(app.navigationBars.buttons.firstMatch)
         tap(app.tabBars.buttons["기록"])
-        tap(app.descendants(matching: .any).matching(identifier: "history-ParityBench").firstMatch)
+        tap(revealHistory("ParityBench", in: app))
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
         XCTAssertTrue(app.staticTexts["RIR 2"].exists)
         XCTAssertFalse(app.staticTexts[added].exists)
@@ -284,7 +288,7 @@ final class WorkoutFlowTests: XCTestCase {
         let records = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
         for _ in 0..<12 where !records.isHittable { app.swipeUp() }
         tap(records)
-        tap(app.descendants(matching: .any).matching(identifier: "history-루틴 없이 운동").firstMatch)
+        tap(revealHistory("루틴 없이 운동", in: app))
         XCTAssertTrue(app.staticTexts["체중 · 45초"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["보조 35 lb · 8회"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "추정 1RM")).firstMatch.exists)
@@ -409,7 +413,7 @@ final class WorkoutFlowTests: XCTestCase {
         let records = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
         for _ in 0..<12 where !records.isHittable { app.swipeUp() }
         tap(records)
-        tap(node("history-" + routineName))
+        tap(revealHistory(routineName, in: app))
         XCTAssertTrue(app.staticTexts["Training day"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value == %@",
                                                                            "Seat 4", "Seat 4")).firstMatch.exists)
@@ -537,7 +541,7 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["routine-\(revised)"].waitForExistence(timeout: 15))
         XCTAssertFalse(routine.exists)
         tap(app.tabBars.buttons["기록"])
-        tap(app.descendants(matching: .any).matching(identifier: "history-\(name)").firstMatch)
+        tap(revealHistory(name, in: app))
         XCTAssertTrue(app.staticTexts["바벨 플랫 벤치 프레스"].exists)
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
         XCTAssertTrue(app.staticTexts["RIR 2"].exists)
@@ -681,7 +685,13 @@ final class WorkoutFlowTests: XCTestCase {
         let recordsButton = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
         for _ in 0..<12 where !recordsButton.isHittable { app.swipeUp() }
         tap(recordsButton)
-        let history = app.descendants(matching: .any).matching(identifier: "history-\(name)").firstMatch
+        tap(app.buttons["이전 달"])
+        tap(app.buttons["records-today"])
+        tap(app.buttons["records-open-day"])
+        XCTAssertTrue(app.navigationBars["선택일 기록"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(identifier: "history-\(name)").firstMatch.waitForExistence(timeout: 10))
+        tap(app.buttons["닫기"])
+        let history = revealHistory(name, in: app)
         XCTAssertTrue(history.waitForExistence(timeout: 15))
         XCTAssertTrue(app.tabBars.buttons["기록"].isSelected)
 
@@ -692,12 +702,13 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(routine.waitForExistence(timeout: 15))
         XCTAssertFalse(resume.exists)
         tap(app.tabBars.buttons["기록"])
-        tap(history)
+        tap(revealHistory(name, in: app))
         XCTAssertTrue(app.staticTexts[exerciseName].exists)
         XCTAssertTrue(app.staticTexts["100 lb · 10회"].exists)
         XCTAssertTrue(app.staticTexts["RIR 2"].exists)
         XCTAssertTrue(app.staticTexts["추정 1RM 60.5 kg"].exists)
         tap(app.tabBars.buttons["기록"])
+        _ = revealHistory(name, in: app)
         XCTAssertTrue(history.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(app.staticTexts["100 lb · 10회"].exists)
         app.terminate()
@@ -898,6 +909,13 @@ final class WorkoutFlowTests: XCTestCase {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed, element.debugDescription, file: file, line: line)
         element.tap()
+    }
+
+    @MainActor
+    private func revealHistory(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        let row = app.descendants(matching: .any).matching(identifier: "history-" + title).firstMatch
+        for _ in 0..<5 where !row.isHittable { app.swipeUp() }
+        return row
     }
 
     @MainActor

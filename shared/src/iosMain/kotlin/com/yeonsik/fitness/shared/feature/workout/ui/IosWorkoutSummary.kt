@@ -30,6 +30,17 @@ import platform.UIKit.UIImageView
 import platform.UIKit.UIViewContentMode
 import platform.UIKit.UIViewController
 
+fun iosExercisePart(bodyPart: String?): String =
+    BodyPart.fromId(bodyPart)?.labelKo ?: bodyPart.orEmpty()
+
+fun iosExerciseMetadata(bodyPart: String?, primaryPart: String?, equipment: String?, recordType: String): String =
+    listOfNotNull(iosExercisePart(bodyPart), primaryPart, EquipmentType.fromId(equipment)?.labelKo ?: equipment,
+        StrengthRecordType.fromId(recordType).label)
+        .filter { it.isNotBlank() && it != "세부 부위 없음" }.distinct().joinToString(" · ")
+
+fun iosElapsedLabel(seconds: Int): String =
+    com.yeonsik.fitnessapp.feature.workout.ui.formatWorkoutElapsedSeconds(seconds)
+
 fun iosSummarySet(id: String, index: Int, weightKg: Double?, inputWeight: Double?, unit: MassUnit?,
                   reps: Int?, rir: Int?, completed: Boolean, duration: Int?, distance: Double?, rest: Int?,
                   assistedKg: Double?, addedKg: Double?, loadState: String?, setType: String?,
@@ -55,19 +66,28 @@ fun iosSummaryExercise(id: String, exerciseId: String, order: Int, name: String,
 @Composable
 private fun SummaryExerciseImage(exercise: WorkoutSessionExercise) {
     val path = remember(exercise.exerciseId) {
-        NSBundle.mainBundle.pathForResource(exercise.exerciseId, "png", "WorkoutSummary")
+        exerciseImagePath(exercise.exerciseId)
     }
     val modifier = Modifier.size(72.dp)
     if (path == null) {
         FitnessStatusBadge(FitnessSemanticStatus.UNKNOWN, "운동 이미지 없음", modifier)
     } else {
-        UIKitView(
-            factory = { UIImageView().apply { contentMode = UIViewContentMode.UIViewContentModeScaleAspectFit } },
-            update = { it.image = UIImage.imageWithContentsOfFile(path) },
-            modifier = modifier.semantics { contentDescription = "${exercise.name} 운동 이미지" },
-            properties = UIKitInteropProperties(interactionMode = null)
-        )
+        ExerciseImage(path, exercise.name, modifier)
     }
+}
+
+internal fun exerciseImagePath(id: String): String? =
+    if (id.isBlank() || '/' in id) null else NSBundle.mainBundle.pathForResource(id, "png", "WorkoutSummary")
+
+@Composable
+internal fun ExerciseImage(path: String, name: String, modifier: Modifier) {
+    val image = remember(path) { UIImage.imageWithContentsOfFile(path) }
+    UIKitView(
+        factory = { UIImageView().apply { contentMode = UIViewContentMode.UIViewContentModeScaleAspectFit } },
+        update = { it.image = image },
+        modifier = modifier.semantics { contentDescription = "$name 운동 이미지" },
+        properties = UIKitInteropProperties(interactionMode = null)
+    )
 }
 
 fun iosCompletedSnapshot(id: String, routineId: String?, title: String, startedAt: String, completedAt: String,
