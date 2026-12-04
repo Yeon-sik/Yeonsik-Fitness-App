@@ -24,7 +24,12 @@ struct WorkoutImportView: View {
                 Text("Android 설정에서 로컬 백업을 내보낸 뒤 iPhone의 파일 앱으로 옮겨 주세요. 로컬 백업에는 운동 전송 JSON에 없는 루틴과 유산소 경로도 들어 있습니다.")
                 Text("같은 운동은 한 번만 추가합니다. 로컬 백업에 더 자세한 기록이 있으면 빠진 항목을 보완합니다.")
             }
-            Button("JSON 파일 선택") { choosing = true }.disabled(reading || store.isWorking)
+            .listRowBackground(Color.fitnessSurface)
+            Button("JSON 파일 선택") { choosing = true }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Color.fitnessOnAction)
+                .listRowBackground(Color.fitnessAction)
+                .disabled(reading || store.isWorking)
                 .accessibilityIdentifier("pick-workout-file")
             if reading { ProgressView("운동 기록을 읽는 중") }
             if let batch, let preview {
@@ -49,6 +54,8 @@ struct WorkoutImportView: View {
                 Section("가져오기 결과") { Text(result).accessibilityIdentifier("import-result") }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.fitnessBackground)
         .navigationTitle("Android 운동 가져오기")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .plainText]) { picked in

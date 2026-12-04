@@ -60,7 +60,7 @@ fun makeDisplaySettingsViewController(account: () -> Unit, openImport: () -> Uni
     IosFitnessTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("계정과 기록 관리", color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -58,18 +58,18 @@ suspend fun loadWeightDays(startDate: String, endDate: String): List<String> =
     }
 
 @Composable
-internal fun rememberWeightDays(startDate: String, endDate: String): Set<String>? {
-    val days by produceState<Set<String>?>(null, startDate, endDate, savedWeightRevision) {
+internal fun rememberWeightToday(day: String, retry: Int): Result<Boolean>? {
+    val recorded by produceState<Result<Boolean>?>(null, day, retry, savedWeightRevision) {
         value = null
         value = try {
-            loadWeightDays(startDate, endDate).toSet()
+            Result.success(day in loadWeightDays(day, day))
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            null
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
-    return days
+    return recorded
 }
 
 @OptIn(ExperimentalForeignApi::class)
