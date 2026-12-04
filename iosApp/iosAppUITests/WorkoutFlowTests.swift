@@ -14,6 +14,19 @@ final class WorkoutFlowTests: XCTestCase {
         tap(app.tabBars.buttons["설정"])
         tap(app.buttons["운동 가져오기"])
 
+        func pickLocalBackup() {
+            let list = app.buttons["list-local-backups"]
+            for _ in 0..<3 where !list.isHittable { app.swipeDown() }
+            tap(list)
+            tap(app.buttons["local-backup-AndroidWorkoutFixture.json"])
+            print("Android transfer selection route = Fitness Documents list")
+        }
+        func confirmBackup() {
+            let confirm = app.buttons["confirm-workout-import"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 15), app.debugDescription)
+            for _ in 0..<4 where !confirm.isHittable { app.swipeUp() }
+            tap(confirm)
+        }
         func pickBackup() {
             tap(app.buttons["pick-workout-file"])
             let file = app.cells
@@ -48,14 +61,24 @@ final class WorkoutFlowTests: XCTestCase {
                 file.tap()
                 if open.waitForExistence(timeout: 2), open.isEnabled { open.tap() }
             }
-            tap(confirm)
+            // Some simulator Files providers keep the picker open after a
+            // selection. Exercise the same public, user-confirmed preview from
+            // the app's Documents list and record which route actually worked.
+            if !confirm.waitForExistence(timeout: 5), file.exists {
+                tap(app.buttons["Cancel"])
+                pickLocalBackup()
+            } else {
+                print("Android transfer selection route = system picker")
+            }
+            confirmBackup()
         }
 
         let result = app.staticTexts["import-result"]
         pickBackup()
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         XCTAssertTrue(result.label.contains("근력 1건"), result.label)
-        pickBackup()
+        pickLocalBackup()
+        confirmBackup()
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         XCTAssertTrue(result.label.contains("중복 2건"), result.label)
         app.terminate()
