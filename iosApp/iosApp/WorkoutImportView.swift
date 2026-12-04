@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 struct WorkoutImportView: View {
     @EnvironmentObject private var store: WorkoutStore
     @State private var choosing = false
+    @State private var localFiles: [URL]?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var reading = false
     @State private var batch: WorkoutImportBatch?
     @State private var preview: WorkoutImportCount?
@@ -31,6 +33,21 @@ struct WorkoutImportView: View {
                 .listRowBackground(Color.fitnessAction)
                 .disabled(reading || store.isWorking)
                 .accessibilityIdentifier("pick-workout-file")
+            Section {
+                Button("이 iPhone에 복사한 JSON 보기") { refreshLocalFiles() }
+                    .accessibilityIdentifier("list-local-backups")
+                if let localFiles {
+                    if localFiles.isEmpty { Text("이 폴더에 JSON 파일이 없습니다.").foregroundStyle(.secondary) }
+                    ForEach(localFiles, id: \.self) { url in
+                        Button(url.lastPathComponent) { read(url) }
+                            .accessibilityIdentifier("local-backup-" + url.lastPathComponent)
+                    }
+                }
+            } footer: {
+                Text("파일 선택이 어려우면 파일 앱의 ‘나의 iPhone → Yeonsik Fitness’ 폴더에 JSON을 복사하세요. 파일을 선택하면 가져오기 전에 내용을 확인할 수 있습니다.")
+            }
+            .disabled(reading || store.isWorking)
+            .listRowBackground(Color.fitnessSurface)
             if reading { ProgressView("운동 기록을 읽는 중") }
             if let batch, let preview {
                 Section("가져올 기록") {
@@ -58,6 +75,9 @@ struct WorkoutImportView: View {
         .background(Color.fitnessBackground)
         .navigationTitle("Android 운동 가져오기")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && localFiles != nil { refreshLocalFiles() }
+        }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .plainText]) { picked in
             do { read(try picked.get()) }
             catch let failure as CocoaError where failure.code == .userCancelled { }
@@ -66,7 +86,26 @@ struct WorkoutImportView: View {
         .workoutError($error)
     }
 
+    private func refreshLocalFiles() {
+        do {
+            let files = try FileManager.default.contentsOfDirectory(
+                at: .documentsDirectory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles]
+            )
+            localFiles = files.filter { url in
+                guard url.pathExtension.lowercased() == "json",
+                      let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                else { return false }
+                return values.isRegularFile == true && values.isSymbolicLink != true
+            }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        } catch {
+            localFiles = nil
+            self.error = "이 iPhone의 Fitness 폴더를 열지 못했습니다. 파일 앱에서 다시 선택해 주세요."
+        }
+    }
+
     private func read(_ url: URL) {
+        localFiles = nil
         batch = nil
         preview = nil
         result = nil
