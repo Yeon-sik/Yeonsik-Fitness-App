@@ -410,11 +410,17 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertNotEqual(partnerSet.identifier, rootID)
         tap(app.buttons["운동 설정"])
         let rest = app.textFields["운동 휴식 시간"]
+        let sheet = app.navigationBars["세트·운동 설정"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields.matching(NSPredicate(format: "label == %@", "운동 휴식 시간")).count, 1)
         enterBodyWeight("600", into: rest, in: app, replacing: "90")
         tap(app.buttons["입력 저장"])
         waitUntilGone(app.keyboards.firstMatch)
         assertFieldValue("600", in: rest)
         tapEnabled(app.buttons["닫기"])
+        waitUntilGone(sheet)
+        XCTAssertTrue(rest.waitForExistence(timeout: 10))
+        assertFieldValue("600", in: rest)
         tapEnabled(partnerSet)
         XCTAssertTrue(app.navigationBars[first].waitForExistence(timeout: 15), app.debugDescription)
         assertSelected(app.buttons[rootID])
