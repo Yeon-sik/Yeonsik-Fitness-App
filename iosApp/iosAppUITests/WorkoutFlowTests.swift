@@ -27,6 +27,7 @@ final class WorkoutFlowTests: XCTestCase {
     }
 
 
+    @MainActor func testPrepareTransfer() { auditLaunch("dark").terminate() }
     @MainActor func testAuditRoutesDark() { auditMemo("dark") }
     @MainActor func testAuditRoutesLight() { auditMemo("light") }
     @MainActor private func auditMemo(_ theme: String) {
@@ -99,19 +100,22 @@ final class WorkoutFlowTests: XCTestCase {
                 if !file.exists { tap(folder) }
             }
             XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
-            // In the Files icon view the cell also covers whitespace and metadata below the thumbnail.
+            // Files is hosted in a separate view hierarchy. On iOS 26 a tap
+            // relative to its thumbnail can land outside the visible document.
             let thumbnail = file.images.firstMatch
             if thumbnail.exists {
-                thumbnail.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                screenCenter(of: thumbnail, in: app).tap()
             } else {
                 file.tap()
             }
             let open = app.buttons["Open"]
             if open.waitForExistence(timeout: 2), open.isEnabled { open.tap() }
-            if file.exists && file.isHittable && !app.buttons["confirm-workout-import"].exists {
-                file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)).doubleTap()
+            let confirm = app.buttons["confirm-workout-import"]
+            if !confirm.waitForExistence(timeout: 4), file.exists {
+                file.tap()
+                if open.waitForExistence(timeout: 2), open.isEnabled { open.tap() }
             }
-            tap(app.buttons["confirm-workout-import"])
+            tap(confirm)
         }
 
         let result = app.staticTexts["import-result"]
@@ -276,9 +280,12 @@ final class WorkoutFlowTests: XCTestCase {
             reveal(toggle)
             tap(toggle)
             let input = app.textViews[title]
-            reveal(input)
-            tap(input)
+            XCTAssertTrue(input.waitForExistence(timeout: 10))
+            if !app.frame.contains(input.frame) { reveal(input) }
+            if input.isHittable { tap(input) }
+            else { screenCenter(of: input, in: app).tap() }
             // UIKit owns the first responder while the keyboard changes the editor height.
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
             app.typeText(value)
             let done = app.buttons["입력 완료"]
             if done.isHittable { tap(done) }
@@ -863,6 +870,17 @@ final class WorkoutFlowTests: XCTestCase {
             tap(keys[String(character)])
         }
         assertFieldValue(text, in: field)
+    }
+
+    @MainActor
+    private func screenCenter(of element: XCUIElement, in app: XCUIApplication) -> XCUICoordinate {
+        let frame = element.frame
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertFalse(frame.isEmpty, element.debugDescription)
+        XCTAssertTrue(app.frame.contains(point), element.debugDescription)
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: point.x - app.frame.minX, dy: point.y - app.frame.minY)
+        )
     }
 
     @MainActor

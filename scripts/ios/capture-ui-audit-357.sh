@@ -13,15 +13,14 @@ xcrun simctl list devices | grep -E -- "-- iOS|$simulator" > "$output/simulator.
 xcodebuild -version >> "$output/simulator.txt"
 args=(-project iosApp/iosApp.xcodeproj -scheme YeonsikIosProof -configuration Debug -destination "platform=iOS Simulator,id=$simulator" -derivedDataPath "$output/derived" -parallel-testing-enabled NO "ARCHS=$(uname -m)" CODE_SIGNING_ALLOWED=NO)
 xcodebuild "${args[@]}" build-for-testing
-for theme in Dark Light; do
-    xcrun simctl bootstatus "$simulator" -b
-    xcrun simctl uninstall "$simulator" com.yeonsik.fitness.iosproof >/dev/null 2>&1 || true
-    xcodebuild "${args[@]}" -resultBundlePath "$output/$theme.xcresult" \
-      "-only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testAuditRoutes$theme" \
-      test-without-building || echo "$theme: at least one test did not finish" >> "$output/test-issues.txt"
-    mkdir -p "$output/$theme"
-    xcrun xcresulttool export attachments --path "$output/$theme.xcresult" --output-path "$output/$theme"
-done
-if [[ -s "$output/test-issues.txt" ]]; then cat "$output/test-issues.txt"; exit 1; fi
-xcrun simctl uninstall "$simulator" com.yeonsik.fitness.iosproof
-xcodebuild "${args[@]}" -resultBundlePath "$output/Weight.xcresult" -only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testSharedBodyEditorPersistsAndBackCancels test-without-building
+run_case() {
+    xcodebuild "${args[@]}" -resultBundlePath "$output/$1.xcresult" "-only-testing:YeonsikIosProofUITests/WorkoutFlowTests/$2" test-without-building
+}
+run_case prepare testPrepareTransfer
+container="$(xcrun simctl get_app_container "$simulator" com.yeonsik.fitness.iosproof data)"
+mkdir -p "$container/Documents"
+cp iosApp/iosAppTests/Fixtures/android-workout-backup.json "$container/Documents/AndroidWorkoutFixture.json"
+result=0
+run_case import testImportAndroidBackupThroughFilesAndReopenHistory || result=1
+run_case structure testDropGroupsNotesAndRestSurviveRelaunch || result=1
+exit "$result"
