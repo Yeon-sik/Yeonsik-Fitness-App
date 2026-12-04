@@ -175,7 +175,7 @@ jobs:
       ordinary-artifact: ${{ steps.ordinary.outputs.artifact-id }}
     needs: android-kmp
     if: ${{ !cancelled() }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 100
     env:
       GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dorg.gradle.workers.max=2'
@@ -268,7 +268,7 @@ jobs:
   ios-package:
     name: Build unsigned iPhone IPA
     if: github.event_name != 'pull_request'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       # Kotlin/Native Release LTO links Compose into the static iPhone framework.

@@ -111,6 +111,7 @@ private fun TodayDashboard(
             QuickAction("유산소", FitnessCardioIcon, Modifier.weight(1f)) { navigate("cardio") }
         }
     }
+    MealPlaceholder("식단")
     QuickAction("체중", FitnessBodyMetricIcon, Modifier.fillMaxWidth()) { navigate("weight") }
     TodayRecords(state, volume) { navigate("records") }
 }
@@ -152,9 +153,28 @@ private fun FitnessDashboard(state: DashboardSnapshot, volume: String, navigate:
         FitnessCardioIcon, { navigate("cardio") }, "cardio",
         Modifier.entry("fitness-cardio", cardio) { navigate("cardio") }, state.activeCardio)
     WorkoutOverviewHeading("생활 기록")
+    MealPlaceholder("식단 기록")
     WorkoutOverviewAction("체중 기록", "오늘 체중 입력", FitnessBodyMetricIcon, { navigate("weight") },
         "weight", Modifier.entry("체중 기록", "체중 기록") { navigate("weight") })
     TodayRecords(state, volume) { navigate("records") }
+}
+
+@Composable
+private fun MealPlaceholder(label: String) {
+    Surface(shape = FitnessShape.card, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+        role = Role.Button
+        contentDescription = label
+        stateDescription = "입력 비활성 · 기록 탭에서 조회"
+        disabled()
+    }) {
+        Row(Modifier.heightIn(min = 64.dp).padding(18.dp, 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(FitnessMealIcon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .6f))
+            Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text("조회 전용", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

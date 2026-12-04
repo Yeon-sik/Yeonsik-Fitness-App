@@ -52,6 +52,15 @@ private val localAccount = AccountScope("ios-local")
 private var savedWeightRevision by mutableStateOf(0)
 
 @Throws(Exception::class)
+suspend fun allRecordedWeights(): List<com.yeonsik.fitness.shared.feature.memo.MemoRecord> =
+    withContext(Dispatchers.Default) {
+        IosBodyMetricsRepository().weightEntries(localAccount, "0001-01-01", "9999-12-31").map {
+            com.yeonsik.fitness.shared.feature.memo.MemoRecord(
+                it.id.lowercase(), it.date, "weight", "체중", kg = it.weightKg)
+        }
+    }
+
+@Throws(Exception::class)
 suspend fun loadWeightDays(startDate: String, endDate: String): List<String> =
     withContext(Dispatchers.Default) {
         IosBodyMetricsRepository().dates(localAccount, startDate, endDate)

@@ -91,6 +91,7 @@ private struct WorkoutTabs: View {
     @State private var tab = ProductTab.home
     @State private var path: [Route] = []
     @State private var recordsPath: [UUID] = []
+    @StateObject private var memo = MemoStore()
     @State private var rootVisits: [String: Int] = [:]
     @State private var creatingRoutine = false
     @State private var expandingRoutine = false
@@ -111,6 +112,7 @@ private struct WorkoutTabs: View {
                 .id(rootVisits[destination.id, default: 0])
                 .environmentObject(store)
                 .environmentObject(cardio)
+                .environmentObject(memo)
         }
         .ignoresSafeArea()
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -368,6 +370,10 @@ private struct NativeProductTabs<Page: View>: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UITabBarController {
         let controller = UITabBarController()
+        // The linked iOS 26+ SDK supplies the floating Liquid Glass tab bar.
+        // Keep all four destinations visible when the user scrolls.
+        if #available(iOS 26.0, *) { controller.tabBarMinimizeBehavior = .never }
+        controller.tabBar.tintColor = UIColor(Color.fitnessAction)
         controller.viewControllers = ProductTab.companion.ordered.enumerated().map { index, tab in
             let host = UIHostingController(rootView: page(tab))
             host.tabBarItem = UITabBarItem(title: tab.label, image: UIImage(systemName: icon(tab)), tag: index)
@@ -1034,6 +1040,8 @@ struct RecordMonth {
 private struct RecordCalendar: View {
     let month: RecordMonth
     let workoutDays: Set<String>
+    let mealDays: Set<String>
+    let mealCount: Int
     let weightDays: Set<String>?
     let selectedCount: Int
     let select: (Date) -> Void
@@ -1041,13 +1049,13 @@ private struct RecordCalendar: View {
     let openDaily: () -> Void
 
     private let workoutColor = Color(red: 239/255, green: 68/255, blue: 68/255)
+    private let mealColor = Color(red: 245/255, green: 158/255, blue: 11/255)
     private let weightColor = Color(red: 16/255, green: 185/255, blue: 129/255)
 
     private var summary: String {
-        guard let weightDays else { return "운동 \(selectedCount)건" }
-        let hasWeight = weightDays.contains(month.selectedKey)
-        if selectedCount == 0 && !hasWeight { return "저장된 기록이 없습니다" }
-        return "운동 \(selectedCount)건 · 체중 \(hasWeight ? 1 : 0)건"
+        let hasWeight = weightDays?.contains(month.selectedKey) == true
+        if selectedCount == 0 && mealCount == 0 && !hasWeight && weightDays != nil { return "저장된 기록이 없습니다" }
+        return "운동 \(selectedCount)건 · 식단 \(mealCount)건 · 체중 " + (hasWeight ? "기록" : weightDays == nil ? "확인 중" : "없음")
     }
 
     var body: some View {
@@ -1088,6 +1096,8 @@ private struct RecordCalendar: View {
             HStack(spacing: 6) {
                 marker(workoutColor)
                 Text("운동")
+                marker(mealColor)
+                Text("식단")
                 marker(weightColor)
                 Text("체중")
             }
@@ -1131,8 +1141,9 @@ private struct RecordCalendar: View {
         let selected = day.id == month.selectedKey
         let today = Calendar.current.isDateInToday(day.date)
         let workout = workoutDays.contains(day.id)
+        let meal = mealDays.contains(day.id)
         let weight = weightDays?.contains(day.id) == true
-        let detail = [today ? "오늘" : nil, workout ? "운동" : nil, weight ? "체중" : nil]
+        let detail = [today ? "오늘" : nil, workout ? "운동" : nil, meal ? "식단" : nil, weight ? "체중" : nil]
             .compactMap { $0 }.joined(separator: ", ")
         return Button { select(day.date) } label: {
             VStack(spacing: 3) {
@@ -1144,6 +1155,7 @@ private struct RecordCalendar: View {
                     .overlay(Circle().stroke(today ? Color.fitnessAction : Color.clear))
                 HStack(spacing: 3) {
                     if workout { marker(workoutColor) }
+                    if meal { marker(mealColor) }
                     if weight { marker(weightColor) }
                 }.frame(height: 6)
             }
@@ -1157,6 +1169,9 @@ private struct RecordCalendar: View {
 }
 
 private struct WorkoutHistoryView: View {
+    @EnvironmentObject private var memo: MemoStore
+    @State private var section = RecordSection.history
+    @State private var localWeights: [MemoRecord] = []
     @ObservedObject var cardio: CardioTracker
     let openCardio: () -> Void
     let openActive: () -> Void
@@ -1188,9 +1203,21 @@ private struct WorkoutHistoryView: View {
             cardio: cardio.records.history, formatter: formatter)
         let selected = grouped[month.selectedKey] ?? []
         let records = filterDate ? selected : grouped.keys.sorted(by: >).flatMap { grouped[$0] ?? [] }
-        List {
-            RecordCalendar(month: month, workoutDays: Set(grouped.keys), weightDays: weightDays,
-                selectedCount: selected.count, select: { date = $0 }, openDay: { showDay = true },
+        let local = (store.data.map { MemoRecord.workouts($0, cardio: cardio.records.history, includeImports: true) } ?? []) + localWeights
+        let identities = Set(local.map(\.identity))
+        let remote = memo.records.filter { !identities.contains($0.identity) }
+        let remoteDay = remote.filter { $0.day == month.selectedKey }
+        let allWeights = (weightDays ?? []).union(remote.filter { $0.kind == "weight" }.map(\.day))
+        Group {
+          if section != .history {
+            RecordInsightsView(section: section, records: local + remote, date: $date)
+          } else {
+           List {
+            RecordCalendar(month: month, workoutDays: Set(grouped.keys).union(remote.filter(\.isWorkout).map(\.day)),
+                mealDays: Set(remote.filter { $0.kind == "meal" }.map(\.day)),
+                mealCount: remoteDay.filter { $0.kind == "meal" }.count,
+                weightDays: weightDays == nil && allWeights.isEmpty ? nil : allWeights,
+                selectedCount: selected.count + remoteDay.filter(\.isWorkout).count, select: { date = $0 }, openDay: { showDay = true },
                 openDaily: { showDailyWorkout = true })
                 .fixedSize(horizontal: false, vertical: true)
                 .listRowInsets(EdgeInsets())
@@ -1198,6 +1225,9 @@ private struct WorkoutHistoryView: View {
                 .listRowSeparator(.hidden)
             if weightReadFailed {
                 Button("체중 기록을 읽지 못했습니다. 다시 불러오기") { weightRevision += 1 }
+            }
+            if !remoteDay.isEmpty {
+                Section("선택일 · Memo") { MemoDayRows(records: remoteDay) }
             }
             Toggle("날짜로 찾기", isOn: $filterDate)
             if filterDate {
@@ -1216,17 +1246,25 @@ private struct WorkoutHistoryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Color.fitnessBackground)
-        .safeAreaInset(edge: .top) {
-            if choosingRecordKind { addActions }
+          }
         }
-        .navigationTitle("기록")
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                RecordSectionBar(selection: $section)
+                if choosingRecordKind && section == .history { addActions }
+            }
+        }
+        .navigationTitle(section.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(month.startKey)-\(weightRevision)") {
             weightDays = nil
             weightReadFailed = false
             do {
-                let days: [String]? = try await BodyMetricsHostKt.loadWeightDays(
-                    startDate: month.startKey, endDate: month.endKey)
-                if !Task.isCancelled { weightDays = Set(days ?? []) }
+                let weights = try await BodyMetricsHostKt.allRecordedWeights()
+                if !Task.isCancelled {
+                    localWeights = weights
+                    weightDays = Set(weights.map(\.day))
+                }
             } catch {
                 if !Task.isCancelled { weightReadFailed = true }
             }
@@ -1252,7 +1290,7 @@ private struct WorkoutHistoryView: View {
             deleting = pendingDayDeletion
             pendingDayDeletion = nil
         }) {
-            dayDetails(month.selectedKey, records: selected)
+            dayDetails(month.selectedKey, records: selected, remote: remoteDay)
         }
         .sheet(isPresented: $showSyncAccount) { WorkoutCloudAccountView() }
         .sheet(isPresented: $pastStrength) {
@@ -1316,11 +1354,11 @@ private struct WorkoutHistoryView: View {
         .background(Color.fitnessBackground)
     }
 
-    private func dayDetails(_ key: String, records: [WorkoutHistoryRecord]) -> some View {
+    private func dayDetails(_ key: String, records: [WorkoutHistoryRecord], remote: [MemoRecord]) -> some View {
         NavigationStack {
             List {
                 Section(key) {
-                    if records.isEmpty { Text("운동 기록이 없습니다.").foregroundStyle(.secondary) }
+                    if records.isEmpty && !remote.contains(where: \.isWorkout) { Text("운동 기록이 없습니다.").foregroundStyle(.secondary) }
                     ForEach(records) { entry in
                         historyLink(entry)
                             .swipeActions {
@@ -1333,6 +1371,9 @@ private struct WorkoutHistoryView: View {
                     Button(weightDays?.contains(key) == true ? "체중 기록 수정" : "체중 기록 입력") {
                         editingDayWeight = true
                     }
+                }
+                if !remote.isEmpty {
+                    Section("Memo") { MemoDayRows(records: remote) }
                 }
             }
             .scrollContentBackground(.hidden)
