@@ -47,6 +47,7 @@ interface IosSetEditorStorage {
 }
 
 class IosSetEditorHost(private val decimalSeparator: String) {
+    var showingOptions by mutableStateOf(false)
     private var name by mutableStateOf("")
     private var imageId by mutableStateOf("")
     private var metadata by mutableStateOf("")
@@ -90,16 +91,21 @@ class IosSetEditorHost(private val decimalSeparator: String) {
                    structure: IosWorkoutStructureStorage): UIViewController = ComposeUIViewController {
         IosFitnessTheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                val setsScroll = rememberScrollState()
+                val optionsScroll = rememberScrollState()
+                Column(Modifier.fillMaxSize().verticalScroll(if (showingOptions) optionsScroll else setsScroll)
                     .padding(horizontal = FitnessSpacing.page, vertical = FitnessSpacing.small),
                     verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
-                    ExerciseIllustration(name, imageId)
-                    Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!showingOptions) {
+                        ExerciseIllustration(name, imageId)
+                        Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     FitnessCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(FitnessSpacing.small),
                             verticalArrangement = Arrangement.spacedBy(FitnessSpacing.micro)) {
-                            options.Controls(structure, type)
-                            SetTable(storage)
+                            // Keep one copy of native note and rest editors across both modes.
+                            options.Controls(structure, if (showingOptions) null else type)
+                            if (!showingOptions) SetTable(storage)
                         }
                     }
                 }
