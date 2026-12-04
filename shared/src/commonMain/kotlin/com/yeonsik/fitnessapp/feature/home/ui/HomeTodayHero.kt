@@ -73,7 +73,8 @@ val HomeHeroWeightDecreaseColor = Color(0xFF7F1D1D)
 @Composable
 fun HomeHeroContent(
     status: HomeTodayHeroStatus,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mealCriterion: String = "단백질 목표"
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -100,12 +101,12 @@ fun HomeHeroContent(
                 HeroDomainStatus(domain, Modifier.weight(1f))
             }
         }
-        HeroRecordSummary(status)
+        HeroRecordSummary(status, mealCriterion)
     }
 }
 
 @Composable
-private fun HeroRecordSummary(status: HomeTodayHeroStatus) {
+private fun HeroRecordSummary(status: HomeTodayHeroStatus, mealCriterion: String) {
     val colors = MaterialTheme.colorScheme
     val stackCriteria = LocalDensity.current.fontScale >= 1.5f
     Column(verticalArrangement = Arrangement.spacedBy(FitnessSpacing.small)) {
@@ -139,8 +140,7 @@ private fun HeroRecordSummary(status: HomeTodayHeroStatus) {
             status.domains.forEach { domain ->
                 val label = when (domain.key) {
                     "workout" -> "운동 완료"
-                    "meal" -> "단백질 목표"
-                    "mealHistory" -> "식단 기록"
+                    "meal" -> mealCriterion
                     else -> "체중 기록"
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,

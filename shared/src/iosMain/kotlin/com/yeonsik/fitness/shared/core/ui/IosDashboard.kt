@@ -91,7 +91,7 @@ private fun TodayDashboard(
         listOf(
             HomeHeroDomainStatus("workout", "운동", workout,
                 if (state.sets > 0) volume else if (done) "${state.completed}건" else null, done, workout),
-            HomeHeroDomainStatus("mealHistory", "식단", state.protein, "Memo 조회", state.meals > 0,
+            HomeHeroDomainStatus("meal", "식단", state.protein, "Memo 조회", state.meals > 0,
                 "${state.meals}끼, ${state.protein}", mealCount = state.meals),
             HomeHeroDomainStatus("body", "체중", weightValue, null, weighed, weightValue)
         ), active
@@ -99,7 +99,7 @@ private fun TodayDashboard(
     Spacer(Modifier.height(12.dp))
     Text("오늘 상태", style = MaterialTheme.typography.titleLarge)
     Surface(shape = FitnessShape.hero, color = MaterialTheme.colorScheme.primary) {
-        HomeHeroContent(status)
+        HomeHeroContent(status, mealCriterion = "식단 기록")
     }
     if (weight?.isFailure == true) {
         TextButton(retry) { Text("체중 기록 다시 불러오기") }
