@@ -212,7 +212,7 @@ final class WorkoutFlowTests: XCTestCase {
             let input = app.textViews[title]
             reveal(input)
             tap(input)
-            // UIKit owns the first responder across keyboard presentation and the sheet's relayout.
+            // UIKit owns the first responder while the keyboard changes the editor height.
             app.typeText(value)
             let done = app.buttons["입력 완료"]
             if done.isHittable { tap(done) }
@@ -221,7 +221,7 @@ final class WorkoutFlowTests: XCTestCase {
             tapEnabled(save)
             waitUntilGone(save)
             let preview = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", value)).firstMatch
-            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
         }
         func completion(_ number: Int) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "complete-set-", "\(number)세트 완료")).firstMatch
