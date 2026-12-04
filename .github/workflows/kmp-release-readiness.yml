@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   simulator-captures:
-    name: Verify workout settings
+    name: Capture updated Fitness screens
     runs-on: macos-15
     timeout-minutes: 65
     env:
@@ -26,21 +26,8 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-      - name: Check workout settings on a clean simulator with the same build
-        if: always()
-        run: |
-          set -euo pipefail
-          device="$(xcrun simctl list -j devices available | python3 -c 'import json,sys; print(max((r,d["name"],d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone") and "SE" not in d["name"])[2])')"
-          xcrun simctl bootstatus "$device" -b
-          mkdir -p build/audit-357
-          xcodebuild -project iosApp/iosApp.xcodeproj -scheme YeonsikIosProof -configuration Debug \
-            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$PWD/build/audit-357/derived" \
-            -resultBundlePath "$PWD/build/audit-357/Settings.xcresult" -parallel-testing-enabled NO \
-            "ARCHS=$(uname -m)" CODE_SIGNING_ALLOWED=NO \
-            -only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testDropGroupsNotesAndRestSurviveRelaunch test
-          xcrun simctl bootstatus "$device" -b
-          container="$(xcrun simctl get_app_container "$device" com.yeonsik.fitness.iosproof data)"
-          python3 scripts/ios/check-structured-workout.py structure "$container/Library/Application Support/FitnessWorkout/workouts.json"
+      - name: Capture uncropped full-screen XCTest attachments in both themes
+        run: bash scripts/ios/capture-ui-audit-357.sh
       - name: Keep exported captures and source results
         if: always()
         uses: actions/upload-artifact@v4
