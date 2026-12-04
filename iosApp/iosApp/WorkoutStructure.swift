@@ -141,20 +141,19 @@ extension WorkoutStore {
     }
 }
 
-struct WorkoutExerciseOptions: View {
+private struct WorkoutSessionNoteSheet: View {
     @EnvironmentObject private var store: WorkoutStore
     @Environment(\.dismiss) private var dismiss
     let workoutID: UUID
-    var exerciseID: UUID? = nil
 
     var body: some View {
         NavigationStack {
             Group {
                 if let workout = store.data?.inProgress, workout.id == workoutID {
-                    StructureController(workout: workout, exerciseID: exerciseID, store: store)
+                    StructureController(workout: workout, store: store)
                 }
             }
-            .navigationTitle(exerciseID == nil ? "운동 메모" : "세트·운동 설정")
+            .navigationTitle("운동 메모")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -171,23 +170,21 @@ struct WorkoutSessionNote: View {
     @State private var editing = false
     var body: some View {
         Button("오늘 컨디션") { editing = true }
-            .sheet(isPresented: $editing) { WorkoutExerciseOptions(workoutID: workoutID) }
+            .sheet(isPresented: $editing) { WorkoutSessionNoteSheet(workoutID: workoutID) }
     }
 }
 
 struct StructureController: UIViewControllerRepresentable {
     let workout: LoggedWorkout
-    let exerciseID: UUID?
     let store: WorkoutStore
 
-    func makeCoordinator() -> Coordinator { Coordinator(store: store, workoutID: workout.id, exerciseID: exerciseID) }
+    func makeCoordinator() -> Coordinator { Coordinator(store: store, workoutID: workout.id, exerciseID: nil) }
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.host.controller(storage: context.coordinator)
     }
     func updateUIViewController(_ controller: UIViewController, context: Context) {
-        let exercise = workout.exercises.first { $0.id == exerciseID }
-        context.coordinator.host.update(members: workout.structureMembers, setup: exercise?.setupNote ?? "",
-            condition: workout.sessionNote ?? "", restSeconds: exercise?.restSeconds.map { KotlinInt(value: Int32(clamping: $0)) })
+        context.coordinator.host.update(members: workout.structureMembers, setup: "",
+            condition: workout.sessionNote ?? "", restSeconds: nil)
     }
 
     @MainActor final class Coordinator: NSObject, IosWorkoutStructureStorage {
