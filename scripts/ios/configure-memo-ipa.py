@@ -42,4 +42,3 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     configure(args.source, args.destination, os.environ.get("MEMO_PUBLISHABLE_KEY", "").strip())
-
