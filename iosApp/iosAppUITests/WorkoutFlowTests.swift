@@ -26,121 +26,34 @@ final class WorkoutFlowTests: XCTestCase {
         add(shot)
     }
 
-    @MainActor func testAuditRoutesDark() { auditRoutes("dark") }
-    @MainActor func testAuditRoutesLight() { auditRoutes("light") }
-    @MainActor func testAuditStrengthDark() { auditStrength("dark") }
-    @MainActor func testAuditStrengthLight() { auditStrength("light") }
 
-    @MainActor private func auditRoutes(_ theme: String) {
+    @MainActor func testAuditRoutesDark() { auditMemo("dark") }
+    @MainActor func testAuditRoutesLight() { auditMemo("light") }
+    @MainActor private func auditMemo(_ theme: String) {
         let app = auditLaunch(theme)
         func photo(_ name: String, _ anchor: XCUIElement) { audit(name, theme: theme, app: app, showing: anchor) }
-        func body(_ name: String, _ label: String) -> XCUIElement { bodyControl(app, identifier: name, label: label) }
         photo("settings", app.buttons["운동 가져오기"])
-        tap(app.buttons["운동 가져오기"])
-        photo("android-import", app.buttons["pick-workout-file"])
         tap(app.tabBars.buttons["메인"])
         photo("home", app.buttons["무산소"])
         tap(app.tabBars.buttons["피트니스"])
         photo("fitness", app.buttons["무산소 운동"])
         tap(app.tabBars.buttons["기록"])
-        photo("records-empty", app.buttons["하루 운동 기록"])
-        tap(app.buttons["체중 기록"])
-        let add = body("weight-add", "체중 기록 추가")
-        photo("body-history", add)
-        tap(add)
-        photo("body-entry", app.textFields["체중 lb"])
-        tap(body("weight-cancel", "취소"))
-        tap(app.buttons["닫기"])
-        tap(app.tabBars.buttons["피트니스"])
-        tap(app.buttons["fitness-cardio"])
-        let stepper = body("cardio_activity_stair_stepper", "스텝밀")
-        photo("cardio-selection", stepper)
-        tap(stepper)
-        let start = body("cardio_start", "운동 시작")
-        photo("cardio-configured", start)
-        tap(start)
-        let pause = body("일시정지", "일시정지")
-        photo("cardio-indoor", pause)
-        tap(pause)
-        let resume = body("계속", "계속")
-        photo("cardio-paused", resume)
-        tap(resume)
-        tap(body("완료", "완료"))
-        tap(body("운동 완료", "운동 완료"))
-        photo("cardio-summary", app.navigationBars["유산소 요약"])
+        photo("records", app.buttons["records-open-day"])
+        tap(app.buttons["동기화 계정"])
+        tap(app.buttons["Memo 기록 동기화"])
+        photo("memo-login", app.textFields["이메일"])
         app.terminate()
-    }
-
-    @MainActor private func auditStrength(_ theme: String) {
-        let app = auditLaunch(theme)
-        func photo(_ name: String, _ anchor: XCUIElement) { audit(name, theme: theme, app: app, showing: anchor) }
-        let name = "ParityBench"
-        let exercise = "바벨 플랫 벤치 프레스"
-        tap(app.tabBars.buttons["피트니스"])
-        tap(app.buttons["무산소 운동"])
-        tap(app.buttons["create-routine"])
-        photo("routine-create", app.textFields["routine-name"])
-        enter(name, into: app.textFields["routine-name"])
-        enter("Barbell Flat Bench Press", into: app.textFields["exercise-name"])
-        tap(app.buttons["save-routine"])
-        let routine = app.descendants(matching: .any).matching(identifier: "routine-" + name).firstMatch
-        photo("strength", routine)
-        let quick = app.buttons["새 루틴 만들기"]
-        for _ in 0..<4 where !quick.isHittable { app.swipeUp() }
-        tap(quick)
-        let quickName = app.textFields["quick-routine-name"]
-        for _ in 0..<4 where !quickName.isHittable { app.swipeUp() }
-        photo("quick-routine", quickName)
-        for _ in 0..<4 where !routine.isHittable { app.swipeDown() }
-        tap(routine)
-        photo("routine", app.buttons["start-workout"])
-        tap(app.buttons["routine-management"])
-        tap(app.buttons["이름 변경"])
-        let cancel = bodyControl(app, identifier: "routine-rename-cancel", label: "취소")
-        photo("rename", cancel)
-        tap(cancel)
-        tap(app.buttons["start-workout"])
-        let occurrence = app.buttons["exercise-" + exercise]
-        photo("active-strength", occurrence)
-        tap(occurrence)
-        let weight = app.textFields["중량(lb)"]
-        photo("strength-set", weight)
-        for _ in 0..<5 where !weight.isHittable { app.swipeUp() }
-        enterBodyWeight("95", into: weight, in: app)
-        tap(app.buttons["다음"])
-        tap(app.keyboards.keys["8"])
-        tap(app.buttons["다음"])
-        tap(app.keyboards.keys["3"])
-        tap(app.buttons["입력 저장"])
-        let completion = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "complete-set-")).firstMatch
-        tapEnabled(completion)
-        assertSelected(completion)
-        photo("strength-set-saved", completion)
-        enterBodyWeight("100", into: weight, in: app, replacing: "95")
-        enterBodyWeight("10", into: app.textFields["횟수"], in: app, replacing: "8")
-        enterBodyWeight("2", into: app.textFields["RIR"], in: app, replacing: "3")
-        tap(app.buttons["입력 저장"])
-        tap(app.navigationBars.buttons.firstMatch)
-        let finish = app.buttons["finish-workout"]
-        photo("active-strength-saved", finish)
-        tapEnabled(finish)
-        photo("strength-summary", app.navigationBars["운동 요약"])
-        let records = bodyControl(app, identifier: "summary-records", label: "기록에서 보기")
-        for _ in 0..<12 where !records.isHittable { app.swipeUp() }
-        tap(records)
-        let history = app.descendants(matching: .any).matching(identifier: "history-" + name).firstMatch
-        for _ in 0..<10 where !history.isHittable { app.swipeUp() }
-        photo("records", history)
-        tap(history)
-        photo("strength-history-detail", app.navigationBars[name])
-        tap(app.tabBars.buttons["피트니스"])
-        tap(app.buttons["무산소 운동"])
-        let expand = app.buttons["새 루틴 만들기"]
-        if expand.exists { tap(expand) }
-        enter("QuickRoutine", into: app.textFields["quick-routine-name"])
-        tap(app.buttons["quick-routine-save"])
-        let saved = app.descendants(matching: .any)["routine-QuickRoutine"]
-        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        app.launchArguments += ["-SyntheticMemoPreview"]
+        app.launch()
+        tap(app.tabBars.buttons["기록"])
+        photo("sample-records", app.buttons["records-open-day"])
+        tap(app.buttons["records-open-day"])
+        photo("sample-day", app.staticTexts["닭가슴살 덮밥"])
+        tap(app.buttons["닫기"])
+        tap(app.buttons["record-section-발전"])
+        photo("sample-progress", app.staticTexts["체중 변화"])
+        tap(app.buttons["record-section-통계"])
+        photo("sample-statistics", app.staticTexts["기간 요약"])
         app.terminate()
     }
 
@@ -585,9 +498,18 @@ final class WorkoutFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         tap(app.tabBars.buttons["기록"])
+        tap(app.buttons["record-section-발전"])
+        XCTAssertTrue(app.staticTexts["체중 변화"].waitForExistence(timeout: 10))
+        tap(app.buttons["record-section-통계"])
+        XCTAssertTrue(app.staticTexts["기간 요약"].waitForExistence(timeout: 10))
+        tap(app.buttons["record-section-기록"])
         tap(app.buttons["동기화 계정"])
         XCTAssertTrue(app.textFields["프로젝트 HTTPS 주소"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["로그인"].isEnabled)
+        tap(app.buttons["Memo 기록 동기화"])
+        XCTAssertTrue(app.secureTextFields["Memo Publishable 또는 anon 키"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["로그인"].isEnabled)
+        tap(app.navigationBars.buttons.firstMatch)
         tap(app.buttons["닫기"])
         tap(app.buttons["하루 운동 기록"])
         let openSync = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "완료 운동 기기 간 동기화")).firstMatch

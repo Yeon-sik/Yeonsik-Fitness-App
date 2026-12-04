@@ -9,7 +9,7 @@ permissions:
 jobs:
   simulator-captures:
     name: Capture updated Fitness screens
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 65
     env:
       GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dorg.gradle.workers.max=2'

@@ -16,6 +16,8 @@
 		A11A00010000000000000007 /* WorkoutFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000008 /* WorkoutFlowTests.swift */; };
 		A11A00010000000000000008 /* DailyWorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000010 /* DailyWorkoutView.swift */; };
 		A11A00010000000000000009 /* WorkoutCloudSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000012 /* WorkoutCloudSession.swift */; };
+		A11A00010000000000000070 /* MemoRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000070 /* MemoRecords.swift */; };
+		A11A00010000000000000071 /* RecordInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000071 /* RecordInsightsView.swift */; };
 		A11A00010000000000000021 /* StrengthEntryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000021 /* StrengthEntryViews.swift */; };
 		A11A00010000000000000022 /* StrengthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000022 /* StrengthSession.swift */; };
 		A11A00010000000000000023 /* WorkoutStructure.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11A00020000000000000023 /* WorkoutStructure.swift */; };
@@ -55,6 +57,8 @@
 		A11A00020000000000000009 /* YeonsikIosProofUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = YeonsikIosProofUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A11A00020000000000000010 /* DailyWorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWorkoutView.swift; sourceTree = "<group>"; };
 		A11A00020000000000000012 /* WorkoutCloudSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCloudSession.swift; sourceTree = "<group>"; };
+		A11A00020000000000000070 /* MemoRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoRecords.swift; sourceTree = "<group>"; };
+		A11A00020000000000000071 /* RecordInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordInsightsView.swift; sourceTree = "<group>"; };
 		A11A00020000000000000011 /* HealthKit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthKit.entitlements; sourceTree = "<group>"; };
 		A11A00020000000000000021 /* StrengthEntryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrengthEntryViews.swift; sourceTree = "<group>"; };
 		A11A00020000000000000022 /* StrengthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrengthSession.swift; sourceTree = "<group>"; };
@@ -116,6 +120,8 @@
 				A11A00020000000000000006 /* WorkoutStore.swift */,
 				A11A00020000000000000010 /* DailyWorkoutView.swift */,
 				A11A00020000000000000012 /* WorkoutCloudSession.swift */,
+				A11A00020000000000000070 /* MemoRecords.swift */,
+				A11A00020000000000000071 /* RecordInsightsView.swift */,
 				A11A00020000000000000011 /* HealthKit.entitlements */,
 				A11A00020000000000000007 /* Assets.xcassets */,
 			);
@@ -261,6 +267,8 @@
 				A11A00010000000000000005 /* WorkoutStore.swift in Sources */,
 				A11A00010000000000000008 /* DailyWorkoutView.swift in Sources */,
 				A11A00010000000000000009 /* WorkoutCloudSession.swift in Sources */,
+				A11A00010000000000000070 /* MemoRecords.swift in Sources */,
+				A11A00010000000000000071 /* RecordInsightsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

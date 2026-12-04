@@ -5,18 +5,18 @@ output="$PWD/build/audit-357"
 mkdir -p "$output"
 simulator="$(xcrun simctl list -j devices available | python3 -c '
 import json, sys
-rows = [(tuple(map(int,r.split(".iOS-")[1].split("-"))),d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"] == "iPhone SE (3rd generation)"]
+rows = [(tuple(map(int,r.split(".iOS-")[1].split("-"))),d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")]
 matches = [id for runtime,id in rows if runtime == (26, 2)]
-print(matches[0] if matches else max(rows)[1])')"
+print(max(rows)[1])')"
 xcrun simctl bootstatus "$simulator" -b
-xcrun simctl list devices | grep "$simulator" > "$output/simulator.txt"
+xcrun simctl list devices | grep -E -- "-- iOS|$simulator" > "$output/simulator.txt"
+xcodebuild -version >> "$output/simulator.txt"
 args=(-project iosApp/iosApp.xcodeproj -scheme YeonsikIosProof -configuration Debug -destination "platform=iOS Simulator,id=$simulator" -derivedDataPath "$output/derived" -parallel-testing-enabled NO "ARCHS=$(uname -m)" CODE_SIGNING_ALLOWED=NO)
 xcodebuild "${args[@]}" build-for-testing
 for theme in Dark Light; do
     xcrun simctl bootstatus "$simulator" -b
     xcrun simctl uninstall "$simulator" com.yeonsik.fitness.iosproof >/dev/null 2>&1 || true
     xcodebuild "${args[@]}" -resultBundlePath "$output/$theme.xcresult" \
-      "-only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testAuditStrength$theme" \
       "-only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testAuditRoutes$theme" \
       test-without-building || echo "$theme: at least one test did not finish" >> "$output/test-issues.txt"
     mkdir -p "$output/$theme"

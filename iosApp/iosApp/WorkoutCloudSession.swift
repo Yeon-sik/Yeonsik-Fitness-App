@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftUI
+import YeonsikShared
 
 private struct CloudError: LocalizedError {
     let message: String
@@ -26,16 +27,19 @@ private final class CloudRedirectPolicy: NSObject, URLSessionTaskDelegate {
 
 actor WorkoutCloudSession {
     static let shared = WorkoutCloudSession()
+    static let memo = WorkoutCloudSession(isMemo: true)
+    private let isMemo: Bool
+    private init(isMemo: Bool = false) { self.isMemo = isMemo }
     private let http = URLSession(configuration: .ephemeral, delegate: CloudRedirectPolicy(), delegateQueue: nil)
     private var generation = 0
-    private static let keychain: [String: Any] = [
+    private static func keychain(_ memo: Bool) -> [String: Any] { [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "fitness.completed-workout-sync.v1",
+        kSecAttrService as String: memo ? "fitness.memo.v1" : "fitness.completed-workout-sync.v1",
         kSecAttrAccount as String: "fitness"
-    ]
+    ] }
 
-    static func current() -> WorkoutCloudCredentials? {
-        var query = keychain
+    static func current(memo: Bool = false) -> WorkoutCloudCredentials? {
+        var query = keychain(memo)
         query[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
@@ -45,16 +49,17 @@ actor WorkoutCloudSession {
     private func persist(_ session: WorkoutCloudCredentials) throws {
         let attributes: [String: Any] = [kSecValueData as String: try JSONEncoder().encode(session),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        var status = SecItemUpdate(Self.keychain as CFDictionary, attributes as CFDictionary)
+        let keychain = Self.keychain(isMemo)
+        var status = SecItemUpdate(keychain as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
-            status = SecItemAdd(Self.keychain.merging(attributes) { _, new in new } as CFDictionary, nil)
+            status = SecItemAdd(keychain.merging(attributes) { _, new in new } as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw CloudError("동기화 계정을 기기에 저장하지 못했습니다.") }
     }
 
     func signOut() throws {
         generation += 1
-        let result = SecItemDelete(Self.keychain as CFDictionary)
+        let result = SecItemDelete(Self.keychain(isMemo) as CFDictionary)
         guard result == errSecSuccess || result == errSecItemNotFound else { throw CloudError("로그아웃하지 못했습니다.") }
     }
 
@@ -99,8 +104,10 @@ actor WorkoutCloudSession {
     }
 
     func rpc(owner: String, host: String, function: String, body: String) async throws -> String {
-        guard ["fitness_completed_workouts_v1", "fitness_save_completed_workout_v1", "fitness_completed_workout_summary_v1"].contains(function),
-              let saved = Self.current(), saved.owner == owner, saved.host == host else { throw CloudError("동기화 계정이 변경되었습니다.") }
+        let allowed = isMemo ? ["sync_fitness_data_v1"] :
+            ["fitness_completed_workouts_v1", "fitness_save_completed_workout_v1", "fitness_completed_workout_summary_v1"]
+        guard allowed.contains(function),
+              let saved = Self.current(memo: isMemo), saved.owner == owner, saved.host == host else { throw CloudError("동기화 계정이 변경되었습니다.") }
         let attempt = generation
         let path = "/rest/v1/rpc/" + function
         let data = Data(body.utf8)
@@ -113,7 +120,7 @@ actor WorkoutCloudSession {
             (response, code) = try await post(host: host, path: path, key: session.key, jwt: session.access, data: data)
         }
         guard generation == attempt else { throw CloudError("동기화 계정이 변경되었습니다.") }
-        if code == 404 { throw CloudError("이 Fitness 서버에 완료 운동 동기화가 배포되지 않았습니다.") }
+        if code == 404 { throw CloudError("이 서버에서 요청한 동기화 기능을 찾지 못했습니다.") }
         if code == 409 { throw CloudError("다른 기기의 변경이 있습니다. 다시 동기화해 확인하세요.") }
         guard (200..<300).contains(code), let text = String(data: response, encoding: .utf8) else { throw CloudError("Fitness 서버에서 운동을 확인하지 못했습니다.") }
         return text
@@ -133,6 +140,7 @@ actor WorkoutCloudSession {
 }
 
 struct WorkoutCloudAccountView: View {
+    @EnvironmentObject private var memo: MemoStore
     @Environment(\.dismiss) private var dismiss
     @State private var current = WorkoutCloudSession.current()
     @State private var project = ""
@@ -145,12 +153,16 @@ struct WorkoutCloudAccountView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Memo · 운동, 체중, 식단 조회") {
+                    NavigationLink("Memo 기록 동기화") { MemoAccountView().environmentObject(memo) }
+                }
+                Section("Fitness · 완료 근력 운동") {
                 if let current {
                     LabeledContent("프로젝트", value: current.host)
                     LabeledContent("계정", value: current.email)
                     Button("로그아웃") { run { try await WorkoutCloudSession.shared.signOut() } }
                 } else {
-                    Section("Android 영양 DB와 같은 Fitness 프로젝트") {
+                    Group {
                         TextField("프로젝트 HTTPS 주소", text: $project).keyboardType(.URL)
                         SecureField("Publishable 또는 anon 키", text: $key)
                         TextField("이메일", text: $email).keyboardType(.emailAddress).textContentType(.username)
@@ -160,6 +172,7 @@ struct WorkoutCloudAccountView: View {
                         try await WorkoutCloudSession.shared.signIn(project: project, key: key, email: email, password: password)
                         password = ""
                     } }.disabled(project.isEmpty || key.isEmpty || email.isEmpty || password.isEmpty)
+                }
                 }
                 if !error.isEmpty { Text(error) }
             }.disabled(busy).navigationTitle("동기화 계정")
