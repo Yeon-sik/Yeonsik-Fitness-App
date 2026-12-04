@@ -37,7 +37,10 @@ data class DashboardSnapshot(
     val activeCardio: Boolean,
     val completed: Int,
     val sets: Int,
-    val volumeKg: Double
+    val volumeKg: Double,
+    val meals: Int,
+    val protein: String,
+    val remoteWeight: Boolean
 )
 
 class IosDashboard(initial: DashboardSnapshot) {
@@ -77,17 +80,20 @@ private fun TodayDashboard(
         done -> "완료"
         else -> "아직"
     }
+    val weighed = state.remoteWeight || weight?.getOrNull() == true
     val weightValue = when {
+        weighed -> "완료"
         weight == null -> "확인 중"
         weight.isFailure -> "확인 실패"
-        weight.getOrNull() == true -> "완료"
         else -> "아직"
     }
     val status = HomeTodayHeroStatus(
         listOf(
             HomeHeroDomainStatus("workout", "운동", workout,
                 if (state.sets > 0) volume else if (done) "${state.completed}건" else null, done, workout),
-            HomeHeroDomainStatus("body", "체중", weightValue, null, weight?.getOrNull() == true, weightValue)
+            HomeHeroDomainStatus("mealHistory", "식단", state.protein, "Memo 조회", state.meals > 0,
+                "${state.meals}끼, ${state.protein}", mealCount = state.meals),
+            HomeHeroDomainStatus("body", "체중", weightValue, null, weighed, weightValue)
         ), active
     )
     Spacer(Modifier.height(12.dp))
@@ -153,9 +159,9 @@ private fun FitnessDashboard(state: DashboardSnapshot, volume: String, navigate:
         FitnessCardioIcon, { navigate("cardio") }, "cardio",
         Modifier.entry("fitness-cardio", cardio) { navigate("cardio") }, state.activeCardio)
     WorkoutOverviewHeading("생활 기록")
-    MealPlaceholder("식단 기록")
     WorkoutOverviewAction("체중 기록", "오늘 체중 입력", FitnessBodyMetricIcon, { navigate("weight") },
         "weight", Modifier.entry("체중 기록", "체중 기록") { navigate("weight") })
+    MealPlaceholder("식단 기록")
     TodayRecords(state, volume) { navigate("records") }
 }
 

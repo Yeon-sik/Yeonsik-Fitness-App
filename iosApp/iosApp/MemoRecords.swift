@@ -8,20 +8,21 @@ extension MemoRecord {
 
     static func workouts(_ data: WorkoutData, cardio: [CardioLog], includeImports: Bool) -> [MemoRecord] {
         let formatter = WorkoutHistoryRecord.dayFormatter()
-        let imported = Dictionary(uniqueKeysWithValues: (data.importedCardio ?? []).map { ($0.id, $0.sourceRecordID) })
+        let imported = Dictionary((data.importedCardio ?? []).map { ($0.id, $0.sourceRecordID) },
+                                  uniquingKeysWith: { first, _ in first })
         let strength = data.history.compactMap { row -> MemoRecord? in
             guard includeImports || row.importSource == nil else { return nil }
             return MemoRecord(id: (row.importSource?.recordID ?? row.id.uuidString).lowercased(),
                 day: row.formattedRecordDay(formatter), kind: "strength", title: row.title,
                 seconds: row.recordedDurationSeconds ?? 0, sets: Int32(clamping: row.setCount),
-                volumeKg: row.volumeKg, kg: 0, calories: nil, protein: nil, carbs: nil, fat: nil, bpm: nil)
+                volumeKg: row.volumeKg, kg: 0, calories: nil, protein: nil, carbs: nil, fat: nil, bpm: nil, meal: nil)
         }
         return strength + cardio.compactMap { row -> MemoRecord? in
             guard !row.isActive, includeImports || imported[row.id] == nil else { return nil }
             return MemoRecord(id: (imported[row.id] ?? row.id.uuidString).lowercased(),
                 day: row.sourceDate ?? formatter.string(from: row.startedAt), kind: "cardio", title: row.title,
                 seconds: Int32(clamping: (row.durationMillis ?? 0) / 1000), sets: 0, volumeKg: 0, kg: 0,
-                calories: nil, protein: nil, carbs: nil, fat: nil, bpm: row.averageBpm.map { KotlinDouble(value: $0) })
+                calories: nil, protein: nil, carbs: nil, fat: nil, bpm: row.averageBpm.map { KotlinDouble(value: $0) }, meal: nil)
         }
     }
 }
@@ -123,26 +124,39 @@ final class MemoStore: ObservableObject {
                 local = MemoRecord.workouts(data, cardio: store.cardio.records.history, includeImports: false)
                 local += try await BodyMetricsHostKt.allRecordedWeights()
             }
-            let device = upload ? try self.device(for: user) : "read"
-            let exchange = MemoExchange(account: user.memoScope, owner: user.owner, device: device, local: local)
-            var more = true
-            while more {
-                let response = try await WorkoutCloudSession.memo.rpc(owner: user.owner, host: user.host,
-                    function: exchange.functionName(), body: exchange.request())
-                more = try exchange.accept(response: response)
-            }
-            guard WorkoutCloudSession.current(memo: true)?.memoScope == user.memoScope else { throw MemoFailure.changed }
-            let raw = try exchange.snapshot()
-            let next = try exchange.cached(raw: raw)
-            try Data(raw.utf8).write(to: self.cache(user), options: [.atomic, .completeFileProtection])
-            self.records = next
-            self.message = "서버 기록 \(next.count)건 · 저장 확인 \(exchange.written)건"
-            if exchange.conflicts > 0 { self.message += " · 충돌 \(exchange.conflicts)건은 덮어쓰지 않았습니다." }
+            let device = local.isEmpty ? "read" : try self.device(for: user)
+            let result = try await Self.transfer(user, device: device, local: local, cache: self.cache(user))
+            self.records = result.records
+            self.message = "서버 기록 \(result.records.count)건 · 저장 확인 \(result.written)건"
+            if result.conflicts > 0 { self.message += " · 충돌 \(result.conflicts)건은 덮어쓰지 않았습니다." }
         }
+    }
+
+    // Parse paged Android histories off the main actor. Replace the cache only
+    // after the complete snapshot can be decoded for the signed-in account.
+    private nonisolated static func transfer(_ user: WorkoutCloudCredentials, device: String,
+        local: [MemoRecord], cache: URL) async throws -> (records: [MemoRecord], written: Int32, conflicts: Int32) {
+        let exchange = MemoExchange(account: user.memoScope, owner: user.owner, device: device, local: local)
+        var more = true
+        while more {
+            let response = try await WorkoutCloudSession.memo.rpc(owner: user.owner, host: user.host,
+                function: exchange.functionName(), body: exchange.request())
+            more = try exchange.accept(response: response)
+        }
+        guard WorkoutCloudSession.current(memo: true)?.memoScope == user.memoScope else { throw MemoFailure.changed }
+        let raw = try exchange.snapshot()
+        let records = try exchange.cached(raw: raw)
+        try Data(raw.utf8).write(to: cache, options: [.atomic, .completeFileProtection])
+        return (records, exchange.written, exchange.conflicts)
     }
 }
 
 struct MemoAccountView: View {
+    private static var bundledKey: String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "MemoPublishableKey") as? String,
+              value.hasPrefix("sb_publishable_") else { return nil }
+        return value
+    }
     @EnvironmentObject private var memo: MemoStore
     @EnvironmentObject private var store: WorkoutStore
     @State private var key = ""
@@ -162,18 +176,29 @@ struct MemoAccountView: View {
             } else {
                 Section("Android와 같은 Memo 계정") {
                     Text(MemoStore.project).font(.caption).textSelection(.enabled)
-                    SecureField("Memo Publishable 또는 anon 키", text: $key)
+                    if Self.bundledKey == nil {
+                        SecureField("Memo Publishable 또는 anon 키", text: $key)
+                    }
                     TextField("이메일", text: $email).keyboardType(.emailAddress)
                     SecureField("비밀번호", text: $password)
                     Button("로그인") {
-                        memo.login(key: key, email: email, password: password)
+                        memo.login(key: Self.bundledKey ?? key, email: email, password: password)
                         password = ""
                         key = ""
-                    }.disabled(key.isEmpty || email.isEmpty || password.isEmpty)
+                    }.disabled((Self.bundledKey == nil && key.isEmpty) || email.isEmpty || password.isEmpty)
                 }.textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             if memo.busy { ProgressView("처리 중") }
             if !memo.message.isEmpty { Text(memo.message) }
+            if memo.account != nil && !memo.records.isEmpty {
+                NavigationLink("서버 원본 보기 · \(memo.records.count)건") {
+                    List {
+                        ForEach(Set(memo.records.map(\.day)).sorted(by: >), id: \.self) { day in
+                            Section(day) { MemoDayRows(records: memo.records.filter { $0.day == day }) }
+                        }
+                    }.navigationTitle("Memo 기록")
+                }
+            }
         }
         .disabled(memo.busy)
         .navigationTitle("Memo 기록 동기화")

@@ -140,6 +140,7 @@ private fun HeroRecordSummary(status: HomeTodayHeroStatus) {
                 val label = when (domain.key) {
                     "workout" -> "운동 완료"
                     "meal" -> "단백질 목표"
+                    "mealHistory" -> "식단 기록"
                     else -> "체중 기록"
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,

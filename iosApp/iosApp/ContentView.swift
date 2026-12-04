@@ -143,14 +143,18 @@ private struct WorkoutTabs: View {
     private var snapshot: DashboardSnapshot {
         let formatter = WorkoutHistoryRecord.dayFormatter()
         let day = formatter.string(from: today)
-        let workouts = (store.data?.history ?? []).filter { $0.formattedRecordDay(formatter) == day }
-        let cardioCount = cardio.records.history.filter {
-            ($0.sourceDate ?? formatter.string(from: $0.startedAt)) == day
-        }.count
+        let local = store.data.map { MemoRecord.workouts($0, cardio: cardio.records.history, includeImports: true) } ?? []
+        let remote = MemoProtocol.shared.additionalRecords(local: local, remote: memo.records.filter { $0.day == day })
+        let workouts = (local.filter { $0.day == day } + remote).filter(\.isWorkout)
+        let meals = remote.filter { $0.kind == "meal" }
+        let grams = meals.compactMap { $0.protein?.doubleValue }
+        let protein = grams.isEmpty ? "단백질 미기록" :
+            "단백질 " + grams.reduce(0, +).formatted(.number.precision(.fractionLength(0...1))) + "g"
         return DashboardSnapshot(day: day, strengthTitle: store.data?.inProgress?.title,
-            activeCardio: cardio.records.active != nil, completed: Int32(clamping: workouts.count + cardioCount),
-            sets: Int32(clamping: workouts.reduce(0) { $0 + $1.setCount }),
-            volumeKg: workouts.reduce(0) { $0 + $1.volumeKg })
+            activeCardio: cardio.records.active != nil, completed: Int32(clamping: workouts.count),
+            sets: Int32(clamping: workouts.reduce(0) { $0 + Int($1.sets) }),
+            volumeKg: workouts.reduce(0) { $0 + $1.volumeKg },
+            meals: Int32(clamping: meals.count), protein: protein, remoteWeight: remote.contains { $0.kind == "weight" })
     }
 
     private func dashboardAction(_ action: String) {
@@ -1204,8 +1208,7 @@ private struct WorkoutHistoryView: View {
         let selected = grouped[month.selectedKey] ?? []
         let records = filterDate ? selected : grouped.keys.sorted(by: >).flatMap { grouped[$0] ?? [] }
         let local = (store.data.map { MemoRecord.workouts($0, cardio: cardio.records.history, includeImports: true) } ?? []) + localWeights
-        let identities = Set(local.map(\.identity))
-        let remote = memo.records.filter { !identities.contains($0.identity) }
+        let remote = MemoProtocol.shared.additionalRecords(local: local, remote: memo.records)
         let remoteDay = remote.filter { $0.day == month.selectedKey }
         let allWeights = (weightDays ?? []).union(remote.filter { $0.kind == "weight" }.map(\.day))
         Group {
@@ -1233,7 +1236,7 @@ private struct WorkoutHistoryView: View {
             if filterDate {
                 DatePicker("운동 날짜", selection: $date, displayedComponents: .date)
             }
-            if records.isEmpty {
+            if records.isEmpty && !remoteDay.contains(where: \.isWorkout) {
                 Text(filterDate ? "선택한 날의 운동 기록이 없습니다." : "완료한 운동이 여기에 표시됩니다.")
                     .foregroundStyle(.secondary)
             }
@@ -1347,6 +1350,8 @@ private struct WorkoutHistoryView: View {
             }
             .frame(minHeight: 44)
             .accessibilityIdentifier("records-add-weight")
+            Button("식단") {}.frame(minHeight: 44).disabled(true)
+                .accessibilityHint("기록에서 불러온 식단을 확인할 수 있습니다.")
         }
         .frame(maxWidth: .infinity)
         .background(Color.fitnessSurface, in: RoundedRectangle(cornerRadius: 16))

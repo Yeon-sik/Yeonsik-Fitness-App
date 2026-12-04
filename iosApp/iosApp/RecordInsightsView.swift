@@ -55,23 +55,64 @@ private func number(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(0...1)))
 }
 
+private struct MealInformation: View {
+    let row: MemoRecord
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(row.meal?.label ?? "식단").font(.headline)
+                Text(row.title).foregroundStyle(.secondary)
+                Text("정보 보기").font(.subheadline).foregroundStyle(Color.fitnessAction)
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("memo-meal-" + row.id)
+        .sheet(isPresented: $showing) {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text(row.title).font(.headline)
+                        LabeledContent("먹은 시각", value: row.meal?.time ?? "시간 미기록")
+                    }
+                    Section {
+                        if row.meal?.estimated == true { Text("추정 영양 정보").foregroundStyle(.secondary) }
+                        nutrient("칼로리", row.calories, "kcal")
+                        nutrient("탄수화물", row.carbs, "g")
+                        nutrient("단백질", row.protein, "g")
+                        nutrient("지방", row.fat, "g")
+                    } footer: { Text("Memo · 조회 전용") }
+                }
+                .navigationTitle((row.meal?.label ?? "식단") + " 정보")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("닫기") { showing = false }.accessibilityIdentifier("memo-meal-close") }
+            }.presentationDetents([.medium, .large])
+        }
+    }
+
+    private func nutrient(_ label: String, _ value: KotlinDouble?, _ unit: String) -> some View {
+        LabeledContent(label, value: value.map { number($0.doubleValue) + " " + unit } ?? "미기록")
+    }
+}
+
 struct MemoDayRows: View {
     let records: [MemoRecord]
 
     var body: some View {
         ForEach(records, id: \.identity) { row in
+            if row.kind == "meal" {
+                MealInformation(row: row)
+            } else {
+                summary(row)
+            }
+        }
+    }
+
+    private func summary(_ row: MemoRecord) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(row.title).font(.headline)
-                if row.kind == "meal" {
-                    let values = [("열량", row.calories, "kcal"), ("단백질", row.protein, "g"),
-                                  ("탄수화물", row.carbs, "g"), ("지방", row.fat, "g")]
-                    ForEach(values.indices, id: \.self) { index in
-                        let field = values[index]
-                        if let value = field.1 {
-                            LabeledContent(field.0, value: number(value.doubleValue) + " " + field.2)
-                        }
-                    }
-                } else if row.kind == "weight" {
+                if row.kind == "weight" {
                     Text(mass(row.kg))
                 } else {
                     Text("\(row.seconds / 60)분 \(row.seconds % 60)초")
@@ -81,7 +122,6 @@ struct MemoDayRows: View {
                 }
                 Text("Memo · 조회 전용").font(.caption).foregroundStyle(.secondary)
             }
-        }
     }
 }
 
@@ -132,10 +172,11 @@ struct RecordInsightsView: View {
                         if now.meals == 0 { Text("불러온 식단 기록이 없습니다.") }
                         else {
                             LabeledContent("식사", value: "\(now.meals)건")
-                            LabeledContent("총 열량", value: number(now.calories) + " kcal")
-                            LabeledContent("총 단백질", value: number(now.protein) + " g")
+                            LabeledContent("열량 · \(now.calorieCount)건", value: now.calorieCount > 0 ? number(now.calories) + " kcal" : "미기록")
+                            LabeledContent("단백질 · \(now.proteinCount)건", value: now.proteinCount > 0 ? number(now.protein) + " g" : "미기록")
                         }
                     }
+                    weeklyCharts(current)
                 }
                 card("일별 운동 시간 · 분") {
                     Chart(current.days, id: \.day) { row in
@@ -158,6 +199,23 @@ struct RecordInsightsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(20)
         }.background(Color.fitnessBackground)
+    }
+
+    @ViewBuilder private func weeklyCharts(_ period: RecordPeriod) -> some View {
+        card("주별 운동 볼륨 · kg") {
+            Chart(period.weeks, id: \.start) { week in
+                BarMark(x: .value("시작일", String(week.start.suffix(5))), y: .value("kg", week.volumeKg))
+                    .foregroundStyle(Color.fitnessAction)
+            }.frame(height: 155)
+        }
+        card("주별 운동 횟수") {
+            Chart(period.weeks, id: \.start) { week in
+                BarMark(x: .value("시작일", String(week.start.suffix(5))), y: .value("횟수", Int(week.sessions)))
+                    .foregroundStyle(Color.fitnessAction)
+            }.frame(height: 155)
+            Text("월요일부터 일요일까지 집계하며 선택 기간에 포함된 날짜만 표시합니다.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func endpoints(_ period: RecordPeriod) -> some View {
