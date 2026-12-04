@@ -836,8 +836,7 @@ private struct ActiveExerciseDestination: View {
         Group {
             if let workout = store.data?.inProgress, workout.id == workoutID,
                let exercise = workout.exercises.first(where: { $0.id == exerciseID }) {
-                ExerciseSetEditor(workoutID: workoutID, exerciseID: exerciseID, host: editors.host(for: exerciseID),
-                                  showingOptions: showingOptions)
+                ExerciseSetEditor(workoutID: workoutID, exerciseID: exerciseID, host: editors.host(for: exerciseID))
                     .id(exerciseID)
                     .navigationTitle(exercise.name)
                     .navigationBarTitleDisplayMode(.inline)
@@ -847,7 +846,10 @@ private struct ActiveExerciseDestination: View {
                             Button("운동 설정") { showingOptions = true }
                         }
                     }
-                    .sheet(isPresented: $showingOptions) {
+                    // Both views contain native rest and note fields. A full-screen
+                    // presentation removes the covered editor from accessibility
+                    // traversal without discarding its in-progress set.
+                    .fullScreenCover(isPresented: $showingOptions) {
                         WorkoutExerciseOptions(workoutID: workoutID, exerciseID: exerciseID)
                     }
             }
@@ -866,12 +868,10 @@ private struct ExerciseSetEditor: View {
     let workoutID: UUID
     let exerciseID: UUID
     let host: IosSetEditorHost
-    let showingOptions: Bool
 
     var body: some View {
         if let exercise = store.data?.inProgress?.exercises.first(where: { $0.id == exerciseID }) {
-            SetTableController(store: store, workoutID: workoutID, exercise: exercise, host: host,
-                               showingOptions: showingOptions)
+            SetTableController(store: store, workoutID: workoutID, exercise: exercise, host: host)
                 .task {
                     // A session saved by an earlier build may have no first row yet.
                     if exercise.sets.isEmpty {
@@ -889,7 +889,6 @@ private struct SetTableController: UIViewControllerRepresentable {
     let workoutID: UUID
     let exercise: LoggedExercise
     let host: IosSetEditorHost
-    let showingOptions: Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator(store: store, workoutID: workoutID, exerciseID: exercise.id)
@@ -901,9 +900,6 @@ private struct SetTableController: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
-        // The sheet also owns native rest and note fields. Expose only the visible
-        // copy to assistive technology while preserving the editor and its drafts.
-        controller.view.accessibilityElementsHidden = showingOptions
         let rows = exercise.sets.map { set in
             let state = exercise.loadState(for: set)
             let kg = set.canonicalLoadKg(state: state, recordType: exercise.recordTypeID)

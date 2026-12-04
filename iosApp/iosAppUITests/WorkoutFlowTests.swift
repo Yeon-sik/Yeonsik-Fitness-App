@@ -246,7 +246,10 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed)
         tap(node("structure-type-1"))
         tap(bodyControl(app, identifier: "workout-set-type-drop", label: "세트 유형 변경 · 드롭세트"))
-        tapEnabled(node("structure-add-drop-1"))
+        // Wait for the saved type to recompose before checking the new child action.
+        let addDrop = node("structure-add-drop-1")
+        XCTAssertTrue(addDrop.waitForExistence(timeout: 30))
+        tapEnabled(addDrop)
         tap(node("workout-exercise-group"))
         tap(node("exercise-group-type-compound"))
         tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
