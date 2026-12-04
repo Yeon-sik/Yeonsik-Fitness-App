@@ -37,7 +37,7 @@ public final class LegacyFitnessSyncAdapter {
     private static final String ANDROID_DEVICE_ID = "android-local";
     private static final int PAGE_SIZE = 500;
     private static final int RPC_BATCH_SIZE = 500;
-    private static final int RPC_CONTRACT_VERSION = 1;
+    private static final int RPC_CONTRACT_VERSION = MemoProtocol.VERSION;
     private static final int MAX_RPC_CALLS = 1000;
     private static final String PULL_DIRECTION = "pull";
     private static final String PUSH_DIRECTION = "push";

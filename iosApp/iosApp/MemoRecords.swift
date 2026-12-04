@@ -15,14 +15,14 @@ extension MemoRecord {
             return MemoRecord(id: (row.importSource?.recordID ?? row.id.uuidString).lowercased(),
                 day: row.formattedRecordDay(formatter), kind: "strength", title: row.title,
                 seconds: row.recordedDurationSeconds ?? 0, sets: Int32(clamping: row.setCount),
-                volumeKg: row.volumeKg, kg: 0, calories: nil, protein: nil, carbs: nil, fat: nil, bpm: nil)
+                volumeKg: row.volumeKg, kg: 0, calories: nil, protein: nil, carbs: nil, fat: nil, bpm: nil, meal: nil)
         }
         return strength + cardio.compactMap { row -> MemoRecord? in
             guard !row.isActive, includeImports || imported[row.id] == nil else { return nil }
             return MemoRecord(id: (imported[row.id] ?? row.id.uuidString).lowercased(),
                 day: row.sourceDate ?? formatter.string(from: row.startedAt), kind: "cardio", title: row.title,
                 seconds: Int32(clamping: (row.durationMillis ?? 0) / 1000), sets: 0, volumeKg: 0, kg: 0,
-                calories: nil, protein: nil, carbs: nil, fat: nil, bpm: row.averageBpm.map { KotlinDouble(value: $0) })
+                calories: nil, protein: nil, carbs: nil, fat: nil, bpm: row.averageBpm.map { KotlinDouble(value: $0) }, meal: nil)
         }
     }
 }
@@ -66,7 +66,7 @@ final class MemoStore: ObservableObject {
             let day = WorkoutHistoryRecord.dayFormatter().string(from: Date())
             let snapshot = """
             {"account":"sample","records":[
-              {"id":"meal","day":"\(day)","kind":"meal","title":"닭가슴살 덮밥","calories":620,"protein":42,"carbs":81,"fat":15},
+              {"id":"meal","day":"\(day)","kind":"meal","title":"닭가슴살 덮밥","calories":620,"protein":42,"carbs":81,"fat":15,"meal":{"label":"1끼","time":"12:30","estimated":true}},
               {"id":"bench","day":"\(day)","kind":"strength","title":"가슴 운동","sets":8,"volumeKg":2400,"seconds":2100},
               {"id":"weight","day":"\(day)","kind":"weight","title":"체중","kg":72.5}]}
             """
@@ -137,22 +137,30 @@ final class MemoStore: ObservableObject {
                 local = MemoRecord.workouts(data, cardio: store.cardio.records.history, includeImports: false)
                 local += try await BodyMetricsHostKt.allRecordedWeights()
             }
-            let device = upload ? try self.device(for: user) : "read"
-            let exchange = MemoExchange(account: user.memoScope, owner: user.owner, device: device, local: local)
-            var more = true
-            while more {
-                let response = try await WorkoutCloudSession.memo.rpc(owner: user.owner, host: user.host,
-                    function: exchange.functionName(), body: exchange.request())
-                more = try exchange.accept(response: response)
-            }
-            guard WorkoutCloudSession.current(memo: true)?.memoScope == user.memoScope else { throw MemoFailure.changed }
-            let raw = try exchange.snapshot()
-            let next = try exchange.cached(raw: raw)
-            try Data(raw.utf8).write(to: self.cache(user), options: [.atomic, .completeFileProtection])
-            self.records = next
-            self.message = "서버 기록 \(next.count)건 · 저장 확인 \(exchange.written)건"
-            if exchange.conflicts > 0 { self.message += " · 충돌 \(exchange.conflicts)건은 덮어쓰지 않았습니다." }
+            let device = local.isEmpty ? "read" : try self.device(for: user)
+            let result = try await Self.transfer(user, device: device, local: local, cache: self.cache(user))
+            self.records = result.records
+            self.message = "서버 기록 \(result.records.count)건 · 저장 확인 \(result.written)건"
+            if result.conflicts > 0 { self.message += " · 충돌 \(result.conflicts)건은 덮어쓰지 않았습니다." }
         }
+    }
+
+    // Parse paged Android histories off the main actor. Replace the cache only
+    // after the complete snapshot can be decoded for the signed-in account.
+    private nonisolated static func transfer(_ user: WorkoutCloudCredentials, device: String,
+        local: [MemoRecord], cache: URL) async throws -> (records: [MemoRecord], written: Int32, conflicts: Int32) {
+        let exchange = MemoExchange(account: user.memoScope, owner: user.owner, device: device, local: local)
+        var more = true
+        while more {
+            let response = try await WorkoutCloudSession.memo.rpc(owner: user.owner, host: user.host,
+                function: exchange.functionName(), body: exchange.request())
+            more = try exchange.accept(response: response)
+        }
+        guard WorkoutCloudSession.current(memo: true)?.memoScope == user.memoScope else { throw MemoFailure.changed }
+        let raw = try exchange.snapshot()
+        let records = try exchange.cached(raw: raw)
+        try Data(raw.utf8).write(to: cache, options: [.atomic, .completeFileProtection])
+        return (records, exchange.written, exchange.conflicts)
     }
 }
 

@@ -43,6 +43,25 @@ class MemoExchangeTest {
         assertTrue(gone.cached(gone.snapshot()).isEmpty())
     }
 
+    @Test fun mealsUseAndroidOrderTimeAndUnknownNutritionRules() {
+        fun row(id: String, created: String, meta: JsonElement, scope: String = "both") =
+            JsonObject(meal + mapOf("id" to JsonPrimitive(id), "created_at" to JsonPrimitive(created),
+                "metadata" to meta, "scope" to JsonPrimitive(scope)))
+        val dining = Json.parseToJsonElement("""{"meal_kind":"dining_out","store_name":"식당","menu_name":"국수"}""")
+        val estimated = JsonPrimitive("""{"nutrition_status":"estimated","eaten_at":"2026-12-01T08:15:00+09:00"}""")
+        val sync = exchange()
+        sync.accept(page(group("meal_records" to JsonArray(listOf(
+            row("a", "12", dining), row("b", "08", estimated), row("c", "06", dining, "memo")
+        )))))
+        val rows = sync.cached(sync.snapshot())
+        assertEquals(2, rows.size)
+        assertEquals(MemoMeal("1끼", "08:15", true), rows.first().meal)
+        assertEquals(MemoMeal("2끼", "시간 미기록", false), rows.last().meal)
+        assertEquals("식당 · 국수", rows.last().title)
+        assertNull(rows.last().calories)
+        assertEquals(1, RecordInsights.period(rows, weight.day, 7, false).totals.calorieCount)
+    }
+
     @Test fun sendsOnlySummariesAndWeightsAndRetriesWithoutDuplicates() {
         val sync = exchange(weight, strength, cardio)
         assertTrue(sync.accept(page()))
@@ -91,11 +110,34 @@ class MemoExchangeTest {
         assertEquals(201, many.written)
     }
 
+    @Test fun joinsCompletedSetsAcrossPagesAndDeduplicatesAndroidImports() {
+        fun rows(json: String) = Json.parseToJsonElement(json).jsonArray
+        val sync = exchange()
+        sync.accept(page(group(
+            "workout_sets" to rows("""[
+              {"user_id":"a","id":"one","workout_exercise_id":"e","is_completed":true,"volume_kg":45},
+              {"user_id":"a","id":"two","workout_exercise_id":"e","is_completed":false},
+              {"user_id":"a","id":"three","workout_exercise_id":"e","is_completed":true}
+            ]""")
+        ), more = true))
+        sync.accept(page(group(
+            "workout_records" to rows("""[{"user_id":"a","id":"S","date":"2026-12-01","workout_type":"strength"}]"""),
+            "workout_exercises" to rows("""[{"user_id":"a","id":"e","record_id":"S"}]"""),
+            "workout_sets" to rows("""[{"user_id":"a","id":"three","deleted_at":"2026-12-01"}]""")
+        )))
+        val read = sync.cached(sync.snapshot()).single()
+        assertEquals(1, read.sets)
+        assertEquals(45.0, read.volumeKg)
+        assertEquals(listOf(weight), MemoProtocol.additionalRecords(listOf(strength), listOf(read, weight)))
+    }
+
     @Test fun periodsCountDistinctDaysAndKeepUnknownWeightsMissing() {
         val rows = listOf(strength, cardio, weight, weight.copy(id = "next", day = "2026-12-03", kg = 72.0),
             MemoRecord("m", weight.day, "meal", "밥", calories = 420.0, protein = 21.5))
         val result = RecordInsights.period(rows, "2026-12-04", 7, false)
         assertEquals(7, result.days.size)
+        assertEquals(listOf(0, 2), result.weeks.map { it.sessions })
+        assertEquals(300.0, result.weeks.last().volumeKg)
         assertEquals(1, result.totals.activeDays)
         assertEquals(1500L, result.totals.seconds)
         assertEquals(-0.5, result.totals.weightChangeKg)

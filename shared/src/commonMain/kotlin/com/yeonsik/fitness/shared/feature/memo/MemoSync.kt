@@ -7,8 +7,14 @@ import kotlin.time.Instant
 
 /** The existing Memo RPC is shared with Android's Room adapter. */
 object MemoProtocol {
+    const val VERSION = 1
     const val FUNCTION = "sync_fitness_data_v1"
     val tables = listOf("devices", "workout_records", "workout_exercises", "workout_sets", "meal_records", "weight_records")
+
+    fun additionalRecords(local: List<MemoRecord>, remote: List<MemoRecord>): List<MemoRecord> {
+        val present = local.mapTo(mutableSetOf()) { it.key }
+        return remote.filter { present.add(it.key) }
+    }
 
     fun request(changes: String, cursors: String, limit: Int): String {
         require(limit in 1..500)
@@ -25,15 +31,18 @@ data class MemoRecord(
     val id: String, val day: String, val kind: String, val title: String,
     val seconds: Int = 0, val sets: Int = 0, val volumeKg: Double = 0.0, val kg: Double = 0.0,
     val calories: Double? = null, val protein: Double? = null, val carbs: Double? = null,
-    val fat: Double? = null, val bpm: Double? = null
+    val fat: Double? = null, val bpm: Double? = null, val meal: MemoMeal? = null
 ) {
     internal val table get() = when (kind) {
         "weight" -> "weight_records"
         "meal" -> "meal_records"
         else -> "workout_records"
     }
-    internal val key get() = "$table:$id"
+    internal val key get() = "$table:${id.lowercase()}"
 }
+
+@Serializable
+data class MemoMeal(val label: String, val time: String, val estimated: Boolean)
 
 @Serializable
 private data class Snapshot(val account: String, val records: List<MemoRecord>)
@@ -42,13 +51,35 @@ private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.contentOrNul
 private fun JsonObject.number(key: String) = get(key)?.jsonPrimitive?.doubleOrNull
 private val visibleTables = setOf("workout_records", "meal_records", "weight_records")
 
-private fun JsonObject.record(table: String): MemoRecord? {
+private fun JsonObject.meal(id: String, day: String, index: Int): MemoRecord {
+    val meta = when (val value = get("metadata")) {
+        is JsonObject -> value
+        is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonObject }.getOrNull()
+        else -> null
+    }
+    fun field(key: String) = meta?.text(key)?.trim()?.ifBlank { null } ?: text(key).orEmpty().trim()
+    val dining = field("meal_kind").equals("dining_out", ignoreCase = true)
+    val menu = field("menu")
+    val title = if (dining) listOf(
+        field("store_name").ifBlank { "가게 미기록" }, field("branch_name"),
+        field("menu_name").ifBlank { menu.ifBlank { "메뉴 미기록" } }
+    ).filter(String::isNotBlank).joinToString(" · ") else menu.ifBlank { "메뉴 미기록" }
+    val status = field("nutrition_status").ifBlank { if (dining) "unknown" else "recorded" }
+    fun amount(key: String) = number(key)?.takeIf { status != "unknown" && it.isFinite() && it >= 0 }
+    val time = Regex("""^([01]?[0-9]|2[0-3]):[0-5][0-9](?=$|[:Z+-])""")
+        .find(field("eaten_at").substringAfter('T'))?.value?.padStart(5, '0') ?: "시간 미기록"
+    return MemoRecord(id, day, "meal", title, calories = amount("calories"), protein = amount("protein_grams"),
+        carbs = amount("carbs_grams"), fat = amount("fat_grams"),
+        meal = MemoMeal("${index + 1}끼", time, status == "estimated"))
+}
+
+private fun JsonObject.record(table: String, mealIndex: Int = 0): MemoRecord? {
     if (text("deleted_at") != null) return null
+    if (text("scope") !in setOf(null, "fitness", "both")) return null
     val id = getValue("id").jsonPrimitive.content.lowercase()
     val day = LocalDate.parse(getValue("date").jsonPrimitive.content).toString()
     return when (table) {
-        "meal_records" -> MemoRecord(id, day, "meal", text("menu").orEmpty(), calories = number("calories"),
-            protein = number("protein_grams"), carbs = number("carbs_grams"), fat = number("fat_grams"))
+        "meal_records" -> meal(id, day, mealIndex)
         "weight_records" -> MemoRecord(id, day, "weight", "체중", kg = requireNotNull(number("weight_kg")))
         else -> {
             val meta = get("metadata") as? JsonObject
@@ -69,6 +100,10 @@ private fun JsonObject.record(table: String): MemoRecord? {
 class MemoExchange(private val account: String, private val owner: String, private val device: String,
                    private val local: List<MemoRecord>) {
     private val rows = mutableMapOf<String, JsonObject>()
+    // Keep only the relationships and explicit volume needed for Android summaries.
+    // Legacy sets can lack load multipliers, so never guess volume from reps alone.
+    private val exerciseParents = mutableMapOf<String, String>()
+    private val completedSets = mutableMapOf<String, Pair<String, Double>>()
     private var cursors = JsonObject(emptyMap())
     private var reading = true
     private var batches = emptyList<List<MemoRecord>>()
@@ -91,7 +126,19 @@ class MemoExchange(private val account: String, private val owner: String, priva
     @Throws(Exception::class)
     fun snapshot(): String {
         check(!reading && batches.isEmpty())
-        val records = rows.mapNotNull { (key, row) -> row.record(key.substringBefore(':')) }
+        val counts = mutableMapOf<String, Int>()
+        val setsByWorkout = completedSets.values.groupBy { exerciseParents[it.first] }
+        val records = rows.entries.sortedWith(compareBy({ it.value.text("created_at") }, { it.key }))
+            .mapNotNull { (key, row) ->
+                val index = counts[row.text("date")] ?: 0
+                val item = row.record(key.substringBefore(':'), index)
+                if (item?.meal != null) counts[item.day] = index + 1
+                val sets = item?.let { setsByWorkout[it.id] }
+                if (item?.kind == "strength" && !sets.isNullOrEmpty()) item.copy(
+                    sets = sets.size,
+                    volumeKg = item.volumeKg.takeIf { it > 0 } ?: sets.sumOf { it.second }
+                ) else item
+            }
         return Json.encodeToString(Snapshot.serializer(), Snapshot(account, records.sortedByDescending { it.day }))
     }
 
@@ -136,7 +183,16 @@ class MemoExchange(private val account: String, private val owner: String, priva
             for (item in items.jsonArray) {
                 val row = item.jsonObject
                 require(row.text("user_id") == owner)
-                if (table in visibleTables) rows["$table:${row.getValue("id").jsonPrimitive.content.lowercase()}"] = row
+                val id = row.getValue("id").jsonPrimitive.content.lowercase()
+                val deleted = row.text("deleted_at") != null
+                when (table) {
+                    in visibleTables -> rows["$table:$id"] = row
+                    "workout_exercises" -> if (deleted) exerciseParents.remove(id)
+                        else exerciseParents[id] = requireNotNull(row.text("record_id")).lowercase()
+                    "workout_sets" -> if (deleted || row.text("is_completed") != "true") completedSets.remove(id)
+                        else completedSets[id] = requireNotNull(row.text("workout_exercise_id")).lowercase() to
+                            (row.number("volume_kg") ?: 0.0)
+                }
             }
         }
     }
@@ -150,11 +206,12 @@ class MemoExchange(private val account: String, private val owner: String, priva
                 item.volumeKg.isFinite() && item.volumeKg >= 0 &&
                 (item.kind != "weight" || item.kg.isFinite() && item.kg > 0))
             val old = rows[item.key] ?: return@filter true
-            if (old.record(item.table) == item) return@filter false
+            val previous = old.record(item.table)
+            if (previous == item) return@filter false
             val metadata = old["metadata"] as? JsonObject
             val mine = old.text("device_id") == device && metadata?.text("fitness_device") == device &&
                 metadata.text("fitness_written_at")?.let(Instant::parse) == old.text("updated_at")?.let(Instant::parse)
-            if (!mine || old.text("deleted_at") != null) { conflicts++; false } else true
+            if (!mine || previous == null) { conflicts++; false } else true
         }.chunked(200)
     }
 
@@ -162,7 +219,7 @@ class MemoExchange(private val account: String, private val owner: String, priva
     @Throws(Exception::class)
     fun accept(response: String): Boolean {
         val page = Json.parseToJsonElement(response).jsonObject
-        require(page["contract_version"]?.jsonPrimitive?.int == 1)
+        require(page["contract_version"]?.jsonPrimitive?.int == MemoProtocol.VERSION)
         val incoming = page.getValue("rows").jsonObject
         val more = page.getValue("has_more").jsonObject
         val next = page.getValue("next_cursors").jsonObject
