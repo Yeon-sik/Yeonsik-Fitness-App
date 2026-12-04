@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import com.yeonsik.fitness.shared.core.ui.toNativeColor
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -80,11 +82,15 @@ internal fun exerciseImagePath(id: String): String? =
     if (id.isBlank() || '/' in id) null else NSBundle.mainBundle.pathForResource(id, "png", "WorkoutSummary")
 
 @Composable
-internal fun ExerciseImage(path: String, name: String, modifier: Modifier) {
+internal fun ExerciseImage(path: String, name: String, modifier: Modifier,
+                           background: Color = MaterialTheme.colorScheme.surface) {
     val image = remember(path) { UIImage.imageWithContentsOfFile(path) }
     UIKitView(
         factory = { UIImageView().apply { contentMode = UIViewContentMode.UIViewContentModeScaleAspectFit } },
-        update = { it.image = image },
+        update = {
+            it.backgroundColor = background.toNativeColor()
+            it.image = image
+        },
         modifier = modifier.semantics { contentDescription = "$name 운동 이미지" },
         properties = UIKitInteropProperties(interactionMode = null)
     )

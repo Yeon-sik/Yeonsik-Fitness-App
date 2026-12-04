@@ -7,11 +7,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIViewController
 import com.yeonsik.fitness.shared.feature.cardio.model.*
+import com.yeonsik.fitness.shared.core.ui.toNativeColor
 import com.yeonsik.fitness.shared.feature.dailyworkout.*
 import com.yeonsik.fitness.shared.feature.settings.IosFitnessTheme
 import com.yeonsik.fitnessapp.core.ui.*
@@ -52,8 +55,11 @@ fun makeCardioStartViewController(
                 { draft = draft.copy(environment = it) }, onStart,
                 Modifier.padding(horizontal = FitnessSpacing.page, vertical = FitnessSpacing.gap),
                 activityIcon = { type ->
+                    val colors = MaterialTheme.colorScheme
+                    val background = if (type == draft.selectedActivity) colors.primaryContainer else colors.surface
                     UIKitView(
                         factory = { icon(type.id) },
+                        update = { it.backgroundColor = background.toNativeColor() },
                         modifier = Modifier.size(24.dp),
                         properties = UIKitInteropProperties(interactionMode = null)
                     )
@@ -69,13 +75,35 @@ interface IosCardioActions {
     fun change(action: String, bpm: Int, meters: Double, reply: IosCardioReply)
 }
 
+// Fit the full clock in the iOS system font. FitnessFactRow stacks at larger text sizes.
+@Composable
+internal fun IosCardioMetricsTheme(content: @Composable () -> Unit) {
+    IosFitnessTheme {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val typography = MaterialTheme.typography
+            val value = typography.headlineMedium
+            val measurer = rememberTextMeasurer()
+            val size = remember(maxWidth, density, value, measurer) {
+                val row = maxWidth - FitnessSpacing.page * 2
+                val card = if (density.fontScale >= 1.3f) row else (row - FitnessSpacing.gap) / 2
+                val available = with(density) { (card - FitnessSpacing.card * 2).toPx() }
+                val clock = measurer.measure("00:00:00", style = value.copy(fontFeatureSettings = "tnum"))
+                value.fontSize * ((available - 2f) / clock.size.width).coerceIn(0.65f, 1f)
+            }
+            MaterialTheme(typography = typography.copy(headlineMedium = value.copy(fontSize = size)),
+                content = content)
+        }
+    }
+}
+
 @OptIn(ExperimentalForeignApi::class)
 class IosCardioSessionHost(initial: CardioSessionSnapshot) {
     private var session by mutableStateOf(initial)
     fun update(next: CardioSessionSnapshot) { session = next }
 
     fun controller(actions: IosCardioActions): UIViewController = ComposeUIViewController {
-        IosFitnessTheme {
+        IosCardioMetricsTheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 val current = session
                 var now by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }

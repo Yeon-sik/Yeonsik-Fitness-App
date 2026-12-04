@@ -8,6 +8,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.yeonsik.fitness.shared.core.ui.toNativeColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.findRootCoordinates
@@ -40,6 +41,7 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
         if (focused) bringIntoView.bringIntoView()
     }
     val border = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(placeholder, style = MaterialTheme.typography.bodySmall)
         UIKitView(factory = {
@@ -51,8 +53,6 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
                 setDelegate(listener)
                 adjustsFontForContentSizeCategory = true
                 setFont(UIFont.preferredFontForTextStyle(UIFontTextStyleBody))
-                setTextColor(UIColor.labelColor)
-                backgroundColor = UIColor.clearColor
                 setInputAccessoryView(UIButton(frame = CGRectMake(0.0, 0.0, 320.0, 44.0)).also { button ->
                     button.setTitle("입력 완료", forState = UIControlStateNormal)
                     button.setTitleColor(UIColor.systemBlueColor, forState = UIControlStateNormal)
@@ -65,6 +65,8 @@ internal actual fun WorkoutNoteInput(value: String, edit: (String) -> Unit, titl
             .onGloballyPositioned { viewportHeight = it.findRootCoordinates().size.height },
             properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative,
                 isNativeAccessibilityEnabled = true), update = { field ->
+                field.backgroundColor = colors.surface.toNativeColor()
+                field.setTextColor(colors.onSurface.toNativeColor())
                 if (field.isEditable() != enabled) field.setEditable(enabled)
                 if (field.text() != value) field.setText(value)
             })
