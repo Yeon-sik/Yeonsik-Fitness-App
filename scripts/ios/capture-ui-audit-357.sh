@@ -23,3 +23,5 @@ for theme in Dark Light; do
     xcrun xcresulttool export attachments --path "$output/$theme.xcresult" --output-path "$output/$theme"
 done
 if [[ -s "$output/test-issues.txt" ]]; then cat "$output/test-issues.txt"; exit 1; fi
+xcrun simctl uninstall "$simulator" com.yeonsik.fitness.iosproof
+xcodebuild "${args[@]}" -resultBundlePath "$output/Weight.xcresult" -only-testing:YeonsikIosProofUITests/WorkoutFlowTests/testSharedBodyEditorPersistsAndBackCancels test-without-building

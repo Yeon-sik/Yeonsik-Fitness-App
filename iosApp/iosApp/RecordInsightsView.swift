@@ -87,7 +87,7 @@ private struct MealInformation: View {
                 .navigationTitle((row.meal?.label ?? "식단") + " 정보")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("닫기") { showing = false }.accessibilityIdentifier("memo-meal-close") }
-            }.presentationDetents([.medium, .large])
+            }.presentationDetents([.fraction(0.72), .large])
         }
     }
 

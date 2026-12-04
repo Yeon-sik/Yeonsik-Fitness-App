@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.yeonsik.fitness.shared.core.account.AccountScope
 import com.yeonsik.fitness.shared.core.ui.FitnessComposeTokens
 import com.yeonsik.fitness.shared.feature.body.application.BodyMetricsApplicationService
@@ -94,12 +92,9 @@ private fun BodyMetricsEditorContent(
     val weightKg = bodyWeightKilograms(weight, editUnit, originalText, editor.weightKg.takeIf { editor.exists() })
     val weightErrorMessage = bodyMetricsWeightErrorMessage(weight, weightSaveAttempted)
 
-    AlertDialog(
+    BodyEditorSurface(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            dismissOnBackPress = !showDatePicker,
-            dismissOnClickOutside = !showDatePicker
-        ),
+        dismissible = !showDatePicker,
         title = { Text(if (editor.exists()) "체중 수정" else "체중 기록") },
         text = {
             if (!showDatePicker) BodyDialogBackGesture(onDismiss)
@@ -178,6 +173,16 @@ private fun BodyMetricsEditorContent(
 
 @Composable
 internal expect fun BodyDialogBackGesture(onBack: () -> Unit)
+
+@Composable
+internal expect fun BodyEditorSurface(
+    onDismissRequest: () -> Unit,
+    dismissible: Boolean,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit
+)
 
 @Composable
 internal expect fun BodyWeightInput(
