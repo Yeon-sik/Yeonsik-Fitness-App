@@ -61,6 +61,34 @@ final class MemoStore: ObservableObject {
 
     init() { reload() }
 
+#if DEBUG
+    // UI tests feed a synthetic RPC page into the same shared decoder
+    // and publish the resulting records while the existing home tab is mounted.
+    func previewResponse() {
+        let formatter = WorkoutHistoryRecord.dayFormatter()
+        let today = formatter.string(from: Date())
+        let yesterday = formatter.string(from: Date().addingTimeInterval(-86400))
+        let tables = ["devices","workout_records","workout_exercises","workout_sets","meal_records","weight_records"]
+        var rows = Dictionary(uniqueKeysWithValues: tables.map { ($0, [[String: Any]]()) })
+        rows["meal_records"] = [
+            ["id":"meal","user_id":"sample","date":today,"menu":"닭가슴살 덮밥","calories":620,
+             "protein_grams":42,"carbs_grams":81,"fat_grams":15,
+             "metadata":["eaten_at":"12:30","nutrition_status":"estimated"]],
+            ["id":"old","user_id":"sample","date":yesterday,"menu":"어제 식단","protein_grams":10],
+            ["id":"gone","user_id":"sample","date":today,"menu":"삭제","protein_grams":99,"deleted_at":today]
+        ]
+        rows["workout_records"] = [["id":"bench","user_id":"sample","date":today,"workout_type":"strength",
+            "exercise_name":"가슴 운동","duration_seconds":2100,"metadata":["completed_sets":8,"volume_kg":2400]]]
+        rows["weight_records"] = [["id":"weight","user_id":"sample","date":today,"weight_kg":72.5]]
+        let page: [String: Any] = ["contract_version":1, "server_time":"2026-12-04T12:00:00Z", "rows":rows,
+            "has_more":Dictionary(uniqueKeysWithValues:tables.map { ($0,false) }),
+            "next_cursors":Dictionary(uniqueKeysWithValues:tables.map { ($0,NSNull()) })]
+        let exchange = MemoExchange(account:"sample",owner:"sample",device:"read",local:[])
+        let data = try! JSONSerialization.data(withJSONObject:page)
+        _ = try! exchange.accept(response:String(decoding:data,as:UTF8.self))
+        records = try! exchange.cached(raw:exchange.snapshot())
+    }
+#endif
     private func reload() {
         records = []
         account = WorkoutCloudSession.current(memo: true)
@@ -166,6 +194,11 @@ struct MemoAccountView: View {
 
     var body: some View {
         Form {
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-SyntheticMemoPreview") {
+                Button("합성 응답 불러오기") { memo.previewResponse() }
+            }
+#endif
             if let account = memo.account {
                 Section(account.email) {
                     Button("서버 기록 불러오기") { memo.sync(upload: false, store: store) }

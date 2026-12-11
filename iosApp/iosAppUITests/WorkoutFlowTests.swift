@@ -6,6 +6,73 @@ final class WorkoutFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor private func auditLaunch(_ theme: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tap(app.tabBars.buttons["설정"])
+        let appearance = bodyControl(app, identifier: "display-" + theme, label: theme == "dark" ? "어둡게" : "밝게")
+        tap(appearance)
+        assertSelected(appearance)
+        tap(bodyControl(app, identifier: "display-lb", label: "파운드"))
+        return app
+    }
+
+    @MainActor private func audit(_ label: String, theme: String, app: XCUIApplication, showing anchor: XCUIElement) {
+        XCTAssertTrue(anchor.waitForExistence(timeout: 15), app.debugDescription)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "audit-" + theme + "-" + label
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+
+    @MainActor func testPrepareTransfer() { auditLaunch("dark").terminate() }
+    @MainActor func testAuditRoutesDark() { auditMemo("dark") }
+    @MainActor func testAuditRoutesLight() { auditMemo("light") }
+    @MainActor private func auditMemo(_ theme: String) {
+        let app = auditLaunch(theme)
+        func photo(_ name: String, _ anchor: XCUIElement) { audit(name, theme: theme, app: app, showing: anchor) }
+        photo("settings", app.buttons["운동 가져오기"])
+        tap(app.tabBars.buttons["메인"])
+        photo("home", app.buttons["무산소"])
+        tap(app.tabBars.buttons["피트니스"])
+        photo("fitness", app.buttons["무산소 운동"])
+        tap(app.tabBars.buttons["기록"])
+        photo("records", app.buttons["records-open-day"])
+        tap(app.buttons["동기화 계정"])
+        tap(app.buttons["Memo 기록 동기화"])
+        photo("memo-login", app.textFields["이메일"])
+        app.terminate()
+        app.launchArguments += ["-SyntheticMemoPreview"]
+        app.launch()
+        tap(app.tabBars.buttons["기록"])
+        tap(app.buttons["동기화 계정"])
+        tap(app.buttons["Memo 기록 동기화"])
+        tap(app.buttons["합성 응답 불러오기"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["닫기"])
+        tap(app.tabBars.buttons["메인"])
+        photo("sample-home", app.buttons["무산소"])
+        tap(app.tabBars.buttons["기록"])
+        photo("sample-records", app.buttons["records-open-day"])
+        tap(app.buttons["records-open-day"])
+        photo("sample-day", app.buttons["memo-meal-meal"])
+        let meals = app.buttons.matching(identifier: "memo-meal-meal").allElementsBoundByIndex
+        guard let visible = meals.last(where: { $0.isHittable }) else { XCTFail("No visible meal button"); return }
+        visible.tap()
+        photo("sample-meal", app.staticTexts["추정 영양 정보"])
+        tap(app.buttons["memo-meal-close"])
+        tap(app.buttons["닫기"])
+        tap(app.buttons["record-section-발전"])
+        photo("sample-progress", app.staticTexts["체중 변화"])
+        tap(app.buttons["record-section-통계"])
+        photo("sample-statistics", app.staticTexts["기간 요약"])
+        app.terminate()
+    }
+
+
+
     @MainActor
     func testImportAndroidBackupThroughFilesAndReopenHistory() {
         let app = XCUIApplication()

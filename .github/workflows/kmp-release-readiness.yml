@@ -322,3 +322,37 @@ jobs:
       - run: python3 scripts/cloud/compare-ordinary-workout.py build/parity/android.json build/parity/ios.json
       - name: Compare catalog identity and persisted routine order
         run: python3 scripts/cloud/compare-routine-catalog.py build/parity/catalog-android.json build/parity/catalog-ios.json
+
+  simulator-captures:
+    name: Capture updated Fitness screens
+    runs-on: macos-26
+    timeout-minutes: 65
+    env:
+      GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dorg.gradle.workers.max=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Capture uncropped full-screen XCTest attachments in both themes
+        run: bash scripts/ios/capture-ui-audit-357.sh
+      - name: Keep exported captures and source results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fitness-screen-audit-357-ios
+          path: |
+            build/audit-357/Dark/
+            build/audit-357/Light/
+            build/audit-357/*.xcresult
+            build/audit-357/*.txt
+          if-no-files-found: error
+          retention-days: 7
